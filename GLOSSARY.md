@@ -90,6 +90,10 @@ _Avoid_: Back-off set, strip set
 The heaviest single rep an Exercise is predicted to allow, derived from a Working Set's weight and reps; used to chart progress.
 _Avoid_: Max, PR, e1RM
 
+**Recovery Check**:
+A warning shown when starting a Session whose Exercises' main muscles were trained the same day or the day before, naming a better day and, if one exists, another Template in the Cycle that's fine to do today; the Lifter can start anyway.
+_Avoid_: Rest warning, overtraining check
+
 ### Logging
 
 **Session**:

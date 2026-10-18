@@ -3,7 +3,7 @@ import { db } from './db';
 import {
   acceptStarterProgram, activeSession, addToTemplate, archiveExercise, createCustomExercise, cycle, deleteSet, ensureExercises, exerciseHistory,
   exercisesWithoutTarget, exportAll, finishSession, getSettings, importAll, lastSessionSets, logSet, removeEmptySessions, resolveUnplanned, saveTemplate,
-  sessionSets, setTarget, shortSessions, startSession, swapSlot, trainingReport, unplannedExercises, unusedExercises, updateCustomExercise,
+  recoveryAdvice, sessionSets, setTarget, shortSessions, startSession, swapSlot, trainingReport, unplannedExercises, unusedExercises, updateCustomExercise,
   updateExerciseSettings, updateSet,
 } from './repo';
 import { libraryExercise, registerCustomExercises } from '../lib/library';
@@ -331,5 +331,21 @@ describe('exercise settings and backup', () => {
     expect((await db.exercises.get('deadlift'))?.targetWeight).toBe(120);
     expect(await db.templates.count()).toBe(3);
     await expect(importAll('{"hello":1}')).rejects.toThrow("isn't a DailyRep backup");
+  });
+});
+
+describe('recovery advice', () => {
+  it('warns when a workout repeats a muscle trained today, suggests one that doesn’t, and clears after a day off', async () => {
+    await acceptStarterProgram();
+    const [a, b, c] = await cycle();
+    await setTarget('back-squat', 80);
+    const sid = await start(a.id);
+    await logSet(sid, 'back-squat', 80, 8, 2);
+    await finishSession(sid);
+
+    expect(await recoveryAdvice(b.id)).toBeNull();
+    const advice = await recoveryAdvice(c.id);
+    expect(advice).toMatchObject({ muscles: ['quads'], lastName: 'Full Body A', instead: { id: b.id, name: 'Full Body B' } });
+    expect(await recoveryAdvice(c.id, Date.now() + 2 * 86_400_000)).toBeNull();
   });
 });

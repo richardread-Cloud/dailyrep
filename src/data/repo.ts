@@ -1,7 +1,8 @@
 import { evaluate, withRepRange, withTarget, type ProgressState } from '../domain/progression';
+import { recoveryCheck, type PastSession, type RecoveryWarning, type Worked } from '../domain/recovery';
 import { STARTER_PROGRAM } from '../domain/starterProgram';
 import { defaultIncrement, fmtNum, fmtWeight, type Unit } from '../domain/units';
-import { customExercise, libraryExercise, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
+import { customExercise, libraryExercise, mainMuscle, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
 import {
   db, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionUi, type Settings, type Slot, type Template,
 } from './db';
@@ -382,6 +383,42 @@ export async function discardSession(sessionId: string): Promise<void> {
     await db.sets.where('sessionId').equals(sessionId).delete();
     await db.sessions.delete(sessionId);
   });
+}
+
+// ---------- recovery ----------
+
+export interface RecoveryAdvice extends RecoveryWarning {
+  /** Another Template in the Cycle that's fine to do today, if there is one. */
+  instead: { id: string; name: string } | null;
+}
+
+async function worked(exerciseIds: string[]): Promise<Worked[]> {
+  const out: Worked[] = [];
+  for (const id of new Set(exerciseIds)) {
+    const e = await findExercise(id);
+    if (e) out.push({ muscle: mainMuscle(e), group: e.group });
+  }
+  return out;
+}
+
+/** Warns when this Template trains a muscle that hasn't had a day's rest since it was last trained; null when it's fine. */
+export async function recoveryAdvice(templateId: string, now = Date.now()): Promise<RecoveryAdvice | null> {
+  const recent = await db.sessions.where('startedAt').above(now - 3 * 86_400_000).filter(counts).toArray();
+  const past: PastSession[] = [];
+  for (const s of recent) past.push({ name: s.templateName, finishedAt: s.finishedAt!, worked: await worked((await sessionSets(s.id)).map((x) => x.exerciseId)) });
+  const check = async (t: Template) => recoveryCheck(await worked(t.slots.map((s) => s.exerciseId)), past, now);
+  const templates = await cycle();
+  const t = templates.find((x) => x.id === templateId);
+  const warning = t && await check(t);
+  if (!t || !warning) return null;
+  // The first Template after this one in the Cycle that needs no rest.
+  const at = templates.indexOf(t);
+  let instead: Template | null = null;
+  for (let i = 1; i < templates.length && !instead; i++) {
+    const other = templates[(at + i) % templates.length];
+    if (other.slots.length && !(await check(other))) instead = other;
+  }
+  return { ...warning, instead: instead && { id: instead.id, name: instead.name } };
 }
 
 // ---------- history ----------

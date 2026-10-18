@@ -2,6 +2,7 @@
 // exercise-library.js and quotes.js are plain scripts carried over from the prototypes; they attach to the global object.
 import './exercise-library.js';
 import './quotes.js';
+import { muscleMatch } from '../domain/recovery';
 import type { Equipment } from '../domain/units';
 
 export type Group = 'Legs' | 'Chest' | 'Shoulders' | 'Back' | 'Arms' | 'Core';
@@ -96,23 +97,23 @@ export const matchesSearch = (e: LibraryExercise, q: string): boolean => {
 };
 
 // ---------- alternatives: other Exercises that work the same muscles ----------
-// Muscles come from form.works, main muscle first. A general muscle half-matches a part of it ("Chest" and "Upper chest"),
-// but two different parts don't match ("Rear shoulders" and "Side shoulders", "Lower back" and "Upper back").
+// Muscles come from form.works, main muscle first; muscleMatch says how closely two of them match.
 const muscles = (e: LibraryExercise) => e.form.works.split(',').map((m) => m.trim().toLowerCase()).filter(Boolean);
-const base = (m: string) => m.split(' ').pop()!;
-const match = (a: string, b: string) => (a === b ? 1 : base(a) === base(b) && (a === base(a) || b === base(b)) ? 0.5 : 0);
+
+/** The main muscle an Exercise works, as written ("Upper chest"); null for a Custom Exercise. */
+export const mainMuscle = (e: LibraryExercise): string | null => e.form.works.split(',')[0]?.trim() || null;
 
 /** How well `b` stands in for `a`: 0 when it doesn't work a's main muscle at all. */
 function similarity(a: LibraryExercise, b: LibraryExercise): number {
   const ma = muscles(a), mb = muscles(b);
   if (!ma.length || !mb.length) return a.group === b.group ? 0.1 : 0;   // Custom Exercises: same group is all we know
-  const best = (m: string) => Math.max(...mb.map((x) => match(m, x)));
-  const at = mb.findIndex((x) => match(ma[0], x) > 0);
+  const best = (m: string) => Math.max(...mb.map((x) => muscleMatch(m, x)));
+  const at = mb.findIndex((x) => muscleMatch(ma[0], x) > 0);
   if (at < 0) return 0;
   const score = ma.reduce((s, m, i) => s + (i === 0 ? 2 : 1) * best(m), 0);
   // Less close when b is mainly for something else, and for each muscle b works that a doesn't.
   const fit = at === 0 ? 1 : at === 1 ? 0.75 : 0.5;
-  return score * fit - 0.1 * mb.filter((x) => !ma.some((m) => match(m, x))).length;
+  return score * fit - 0.1 * mb.filter((x) => !ma.some((m) => muscleMatch(m, x))).length;
 }
 
 /** Exercises that work the same muscles as this one, closest first. */

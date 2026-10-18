@@ -2,7 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import type { Go } from '../App';
 import { Brand } from '../components/Brand';
-import { activeSession, cycle, discardSession, exercisesWithoutTarget, getSettings, startSession } from '../data/repo';
+import { activeSession, cycle, discardSession, exercisesWithoutTarget, getSettings, recoveryAdvice, startSession, type RecoveryAdvice } from '../data/repo';
+import { readyDay, recoveryMessage } from '../domain/recovery';
 import { quoteForDate } from '../lib/library';
 
 /** The opening screen: today's quote, the next workout in the Cycle and a way in. */
@@ -12,12 +13,20 @@ export function Home({ go }: { go: Go }) {
   }), []);
   const [choosing, setChoosing] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [rest, setRest] = useState<{ templateId: string; name: string; advice: RecoveryAdvice } | null>(null);
   const quote = quoteForDate(new Date());
 
   if (!data) return null;
   const { templates, settings, active, noTarget } = data;
   const next = templates[settings.nextTemplate] ?? templates[0];
-  const start = async (templateId: string) => go({ name: 'session', id: await startSession(templateId) });
+  const begin = async (templateId: string) => go({ name: 'session', id: await startSession(templateId) });
+  // Warn first when the workout trains muscles that haven't had a day's rest.
+  const start = async (templateId: string) => {
+    const advice = await recoveryAdvice(templateId);
+    if (advice) setRest({ templateId, name: templates.find((t) => t.id === templateId)?.name ?? '', advice });
+    else await begin(templateId);
+  };
+  const now = Date.now();
 
   return (
     <main className="screen">
@@ -41,6 +50,21 @@ export function Home({ go }: { go: Go }) {
               </div>
             </div>
           ) : <button className="link muted" onClick={() => setConfirmDiscard(true)}>Discard this session</button>}
+        </div>
+      ) : rest ? (
+        <div className="stack">
+          <div className="notice warn">
+            <span>
+              <b>Too soon for {rest.name}?</b> {recoveryMessage(rest.advice, now)} Muscles need a day's rest to recover and grow,
+              so {readyDay(rest.advice.readyOn, now)} is a better day for it.
+            </span>
+            {rest.advice.instead && <span>{rest.advice.instead.name} is fine to do today.</span>}
+            <div className="row">
+              {rest.advice.instead && <button className="btn" onClick={() => begin(rest.advice.instead!.id)}>Do {rest.advice.instead.name}</button>}
+              <button className="btn" onClick={() => begin(rest.templateId)}>Start anyway</button>
+            </div>
+          </div>
+          <button className="link muted" onClick={() => setRest(null)}>Back</button>
         </div>
       ) : next ? (
         <div className="stack">
