@@ -1,7 +1,7 @@
 import { evaluate, withRepRange, withTarget, type ProgressState } from '../domain/progression';
 import { recoveryCheck, type PastSession, type RecoveryWarning, type Worked } from '../domain/recovery';
-import { STARTER_PROGRAM } from '../domain/starterProgram';
-import { defaultIncrement, fmtNum, fmtWeight, type Unit } from '../domain/units';
+import { STARTER_PROGRAMS, starterProgram, startingWeight } from '../domain/starterProgram';
+import { barWeight, defaultIncrement, fmtNum, fmtWeight, type Unit } from '../domain/units';
 import { customExercise, libraryExercise, mainMuscle, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
 import {
   db, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionUi, type Settings, type Slot, type Template,
@@ -111,11 +111,23 @@ export async function cycle(): Promise<Template[]> {
   return db.templates.orderBy('order').toArray();
 }
 
-export async function acceptStarterProgram(): Promise<void> {
+/**
+ * Copy a Starter Program into the Lifter's Cycle. With their bodyweight (in their unit), Exercises the program suggests
+ * starting weights for get a first Target, unless they already have one.
+ */
+export async function acceptStarterProgram(programId = STARTER_PROGRAMS[0].id, bodyweight?: number): Promise<void> {
+  const { templates, startingWeights } = starterProgram(programId);
   const existing = await db.templates.count();
   const now = Date.now();
-  await db.templates.bulkPut(STARTER_PROGRAM.map((t, i) => ({ id: uid(), name: t.name, order: existing + i, slots: t.slots.map((s) => ({ ...s })), updatedAt: now })));
-  await ensureExercises(STARTER_PROGRAM.flatMap((t) => t.slots.map((s) => s.exerciseId)));
+  await db.templates.bulkPut(templates.map((t, i) => ({ id: uid(), name: t.name, order: existing + i, slots: t.slots.map((s) => ({ ...s })), updatedAt: now })));
+  await ensureExercises(templates.flatMap((t) => t.slots.map((s) => s.exerciseId)));
+  if (bodyweight && bodyweight > 0 && startingWeights) {
+    const { unit } = await getSettings();
+    for (const [id, { ratio, bar }] of Object.entries(startingWeights)) {
+      const ex = await db.exercises.get(id);
+      if (ex?.targetWeight === null) await setTarget(id, startingWeight(ratio, bodyweight, ex.increment, bar ? barWeight(unit) : 0));
+    }
+  }
   await updateSettings({ onboarded: true });
 }
 

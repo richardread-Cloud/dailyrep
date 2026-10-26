@@ -2,17 +2,19 @@ import { useState } from 'react';
 import type { Go } from '../App';
 import { Brand } from '../components/Brand';
 import { acceptStarterProgram, updateSettings } from '../data/repo';
-import { STARTER_PROGRAM } from '../domain/starterProgram';
+import { STARTER_PROGRAMS } from '../domain/starterProgram';
 import type { Unit } from '../domain/units';
 import { libraryExercise } from '../lib/library';
 
 /** First run: pick units, then take the Starter Program or build your own. */
 export function Onboarding({ go, unit }: { go: Go; unit: Unit }) {
   const [busy, setBusy] = useState(false);
+  const [bodyweight, setBodyweight] = useState('');
+  const bw = Number(bodyweight);
 
-  const starter = async () => {
+  const starter = async (programId: string) => {
     setBusy(true);
-    await acceptStarterProgram();
+    await acceptStarterProgram(programId, bw > 0 ? bw : undefined);
     go({ name: 'home' });
   };
   const own = async () => {
@@ -40,21 +42,38 @@ export function Onboarding({ go, unit }: { go: Go; unit: Unit }) {
         </div>
       </div>
 
-      <section className="card stack">
-        <div>
-          <span className="tag">Recommended</span>
-          <h2 className="subtitle" style={{ marginTop: 6 }}>3-day full-body starter program</h2>
-          <p className="small muted">Three workouts you rotate through, about an hour each. Main lifts for strength, accessories for size.</p>
-        </div>
-        {STARTER_PROGRAM.map((t) => (
-          <div key={t.name}>
-            <b>{t.name}</b>
-            <p className="small muted">{t.slots.map((s) => `${libraryExercise(s.exerciseId)?.name} ×${s.sets}`).join(' · ')}</p>
+      {STARTER_PROGRAMS.map((p, i) => (
+        <section key={p.id} className="card stack">
+          <div>
+            <span className="tag">{p.tag}</span>
+            <h2 className="subtitle" style={{ marginTop: 6 }}>{p.name}</h2>
+            <p className="small muted">{p.blurb}</p>
           </div>
-        ))}
-        <p className="small muted">You'll enter a starting weight for each exercise the first time you do it.</p>
-        <button className="btn-primary" disabled={busy} onClick={starter}>Use this program</button>
-      </section>
+          {p.templates.map((t) => (
+            <div key={t.name}>
+              <b>{t.name}</b>
+              <p className="small muted">{t.slots.map((s) => `${libraryExercise(s.exerciseId)?.name} ×${s.sets}`).join(' · ')}</p>
+            </div>
+          ))}
+          {p.startingWeights ? (
+            <>
+              <label className="field">
+                <span>Your bodyweight ({unit}), optional</span>
+                <input type="number" inputMode="decimal" min={0} step="any" value={bodyweight} placeholder={unit}
+                  onChange={(e) => setBodyweight(e.target.value)} />
+              </label>
+              <p className="small muted">
+                {bw > 0
+                  ? "We'll set light starting weights from your bodyweight so you can learn each lift. You can change any of them later."
+                  : "Enter it and we'll suggest light starting weights. Otherwise you'll enter one for each exercise the first time you do it."}
+              </p>
+            </>
+          ) : (
+            <p className="small muted">You'll enter a starting weight for each exercise the first time you do it.</p>
+          )}
+          <button className={i === 0 ? 'btn-primary' : 'btn'} disabled={busy} onClick={() => starter(p.id)}>Use this program</button>
+        </section>
+      ))}
 
       <button className="btn" disabled={busy} onClick={own}>Build my own program instead</button>
     </main>

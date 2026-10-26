@@ -5,6 +5,7 @@ import type { ExerciseState, Template } from '../data/db';
 import {
   acceptStarterProgram, addTemplate, addToTemplate, archiveExercise, cycle, exercisesWithoutTarget, getSettings, moveTemplate, setTarget, unusedExercises,
 } from '../data/repo';
+import { STARTER_PROGRAMS } from '../domain/starterProgram';
 import { fmtWeight, type Unit } from '../domain/units';
 import { libraryExercise } from '../lib/library';
 
@@ -42,8 +43,10 @@ export function ProgramScreen({ go }: { go: Go }) {
         </div>
       ) : (
         <div className="empty card">
-          <p>No workouts yet. Add one and fill it with exercises, or start from the 3-day starter program.</p>
-          <button className="btn" onClick={() => acceptStarterProgram()}>Add the starter program</button>
+          <p>No workouts yet. Add one and fill it with exercises, or start from a starter program.</p>
+          {STARTER_PROGRAMS.map((p) => (
+            <button key={p.id} className="btn" onClick={() => acceptStarterProgram(p.id)}>Add the {p.name}</button>
+          ))}
         </div>
       )}
       <button className="btn" onClick={async () => go({ name: 'template', id: await addTemplate(`Workout ${String.fromCharCode(65 + templates.length)}`) })}>

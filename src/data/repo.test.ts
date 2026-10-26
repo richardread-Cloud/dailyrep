@@ -42,6 +42,38 @@ describe('a full session', () => {
     expect(await activeSession()).toBeUndefined();
   });
 
+  it('can start from the 2-day bone strength program, with its jumps and landings as reps-only exercises', async () => {
+    await acceptStarterProgram('bone-strength');
+    const templates = await cycle();
+    expect(templates.map((t) => t.name)).toEqual(['Bone Strength A', 'Bone Strength B']);
+    expect(templates.map((t) => t.slots[0].exerciseId)).toEqual(['jump-and-land', 'drop-landing']);
+    for (const id of ['jump-and-land', 'drop-landing']) expect(libraryExercise(id)?.repsOnly, id).toBe(true);
+    expect(await exercisesWithoutTarget()).not.toContain('jump-and-land');
+  });
+
+  it('sets the bone strength program’s starting weights from bodyweight, never below the empty bar', async () => {
+    await acceptStarterProgram('bone-strength', 59);
+    const target = async (id: string) => (await db.exercises.get(id))?.targetWeight;
+    expect(await target('back-squat')).toBe(20); // 0.3 × 59 = 17.7, but the bar weighs 20
+    expect(await target('deadlift')).toBe(25);
+    expect(await target('overhead-press')).toBe(10);
+    expect(await target('db-bench-press')).toBe(4);
+    expect(await target('seated-cable-row')).toBe(17.5);
+    expect(await target('lat-pulldown')).toBe(17.5);
+    expect(await target('reverse-lunge')).toBe(0);
+    expect(await exercisesWithoutTarget()).toEqual([]);
+  });
+
+  it('keeps a starting weight the Lifter already set, and ignores bodyweight for programs without suggestions', async () => {
+    await ensureExercises(['deadlift']);
+    await setTarget('deadlift', 60);
+    await acceptStarterProgram('bone-strength', 59);
+    expect((await db.exercises.get('deadlift'))?.targetWeight).toBe(60);
+
+    await acceptStarterProgram('full-body', 59);
+    expect((await db.exercises.get('bench-press'))?.targetWeight).toBeNull();
+  });
+
   it('shows last session’s sets for an exercise, excluding the current session', async () => {
     await acceptStarterProgram();
     const [a] = await cycle();

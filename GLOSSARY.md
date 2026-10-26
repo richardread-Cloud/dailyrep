@@ -21,7 +21,7 @@ A Lifter's ordered sequence of Templates (A → B → C → A…) from which the
 _Avoid_: Split, rotation, program
 
 **Starter Program**:
-A ready-made Cycle of Templates offered to a new Lifter, copied into their own Templates on acceptance.
+A ready-made Cycle of Templates offered to a new Lifter, copied into their own Templates on acceptance. There are two: a 3-day full-body program and a 2-day bone strength program.
 _Avoid_: Default program, preset
 
 **Exercise**:
