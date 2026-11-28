@@ -2,12 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import type { Go } from '../App';
 import { db } from '../data/db';
-import { allExerciseHistories, getSettings, type HistoryPoint } from '../data/repo';
+import { allExerciseHistories, getSettings, workloadData, type HistoryPoint } from '../data/repo';
+import { ConsistencyTab, WorkloadTab } from './ProgressWorkload';
 import { measureFor, recordsSet, topWeight, valueOf, type RecordKind } from '../domain/strength';
 import { fmtNum } from '../domain/units';
 import { libraryExercise, type LibraryExercise } from '../lib/library';
 
 type View = 'e1rm' | 'top';
+export type ProgressTab = 'strength' | 'workload' | 'consistency';
+const TABS: [ProgressTab, string][] = [['strength', 'Strength'], ['workload', 'Workload'], ['consistency', 'Consistency']];
 const WEEK = 7 * 86_400_000;
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const RECORD_WORDS: Record<RecordKind, string> = { e1rm: '1RM', heaviest: 'heaviest set', reps: 'most reps', volume: 'volume' };
@@ -42,13 +45,14 @@ function row(id: string, history: HistoryPoint[], stall: number, view: View, uni
   };
 }
 
-/** Every Exercise the Lifter has done, most recent first, with its strength trend. */
-export function ProgressScreen({ go }: { go: Go }) {
+/** Progress in three tabs: each Exercise's strength trend, weekly workload, and how consistently the Lifter trains. */
+export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
   const [view, setView] = useState<View>('e1rm');
   const data = useLiveQuery(async () => ({
     histories: await allExerciseHistories(),
     stalls: new Map((await db.exercises.toArray()).map((e) => [e.id, e.stallCount])),
     unit: (await getSettings()).unit,
+    workload: await workloadData(),
   }), []);
   if (!data) return null;
   const since = Date.now() - WEEK;
@@ -57,12 +61,26 @@ export function ProgressScreen({ go }: { go: Go }) {
     .sort((a, b) => b.history[b.history.length - 1].date - a.history[a.history.length - 1].date);
   const withRecords = rows.filter((r) => r.recent.length);
   const recordCount = withRecords.reduce((a, r) => a + r.recent.length, 0);
+  // Records each Session set, for the Workload tab's week report.
+  const recordsBySession = new Map<string, { exerciseId: string; count: number }[]>();
+  for (const r of rows) {
+    const recs = recordsSet(r.history, measureFor(r.lib?.equipment ?? 'barbell'));
+    r.history.forEach((p, i) => { if (recs[i].length) recordsBySession.set(p.sessionId, [...(recordsBySession.get(p.sessionId) ?? []), { exerciseId: r.id, count: recs[i].length }]); });
+  }
+  const setTab = (t: ProgressTab) => go({ name: 'progress', tab: t });
 
   return (
     <main className="screen">
       <button className="back" style={{ alignSelf: 'start' }} onClick={() => go({ name: 'home' })}>‹ Home</button>
       <h1 className="title">Progress</h1>
-      {rows.length === 0 ? (
+      {rows.length > 0 && (
+        <div className="tabs" role="tablist" aria-label="Progress views">
+          {TABS.map(([t, label]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label}</button>)}
+        </div>
+      )}
+      {rows.length > 0 && tab === 'workload' && <WorkloadTab data={data.workload} recordsBySession={recordsBySession} />}
+      {rows.length > 0 && tab === 'consistency' && <ConsistencyTab data={data.workload} />}
+      {tab !== 'strength' && rows.length > 0 ? null : rows.length === 0 ? (
         <div className="empty card"><p>Finish your first session to see your progress here.</p></div>
       ) : (
         <>
@@ -90,7 +108,7 @@ export function ProgressScreen({ go }: { go: Go }) {
               const last = r.history[r.history.length - 1];
               const stalled = r.stall >= 2;
               return (
-                <button key={r.id} className="list-row prog-row" onClick={() => go({ name: 'exercise', id: r.id, from: { name: 'progress' } })}>
+                <button key={r.id} className="list-row prog-row" onClick={() => go({ name: 'exercise', id: r.id, from: { name: 'progress', tab: 'strength' } })}>
                   <span className="grow">
                     <span className="name prog-name">{r.lib?.name ?? 'Exercise'}{r.recent.length > 0 && <Trophy size={16} label="New record this week" />}</span>
                     {stalled

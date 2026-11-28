@@ -1,6 +1,7 @@
 import { evaluate, roundTo, withRepRange, withTarget, type ProgressState } from '../domain/progression';
 import { recoveryCheck, type PastSession, type RecoveryWarning, type Worked } from '../domain/recovery';
 import { STARTER_PROGRAMS, starterProgram, startingWeight } from '../domain/starterProgram';
+import { defaultGroupTarget, defaultWeeklyGoal } from '../domain/workload';
 import { barWeight, defaultIncrement, fmtNum, fmtWeight, type Unit } from '../domain/units';
 import { customExercise, libraryExercise, mainMuscle, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
 import {
@@ -709,4 +710,28 @@ export async function eraseAll(): Promise<void> {
   await db.transaction('rw', allTables(), async () => {
     await Promise.all(allTables().map((t) => t.clear()));
   });
+}
+
+// ---------- workload (Progress: Workload and Consistency tabs) ----------
+
+export interface WorkloadData {
+  sessions: { id: string; startedAt: number }[];
+  sets: { sessionId: string; exerciseId: string; weight: number; reps: number }[];
+  weeklyGoal: number;
+  groupTarget: [number, number];
+  unit: Unit;
+}
+
+/** Every counting Session and its Sets, with the Lifter's weekly goals (or defaults from the Cycle). */
+export async function workloadData(): Promise<WorkloadData> {
+  const settings = await getSettings();
+  const days = (await cycle()).filter((t) => t.slots.length).length;
+  const sessions = (await db.sessions.filter(counts).toArray()).map((s) => ({ id: s.id, startedAt: s.startedAt }));
+  const ids = new Set(sessions.map((s) => s.id));
+  const sets = (await db.sets.toArray()).filter((x) => ids.has(x.sessionId)).map(({ sessionId, exerciseId, weight, reps }) => ({ sessionId, exerciseId, weight, reps }));
+  return {
+    sessions, sets, unit: settings.unit,
+    weeklyGoal: settings.weeklyGoal ?? defaultWeeklyGoal(days),
+    groupTarget: settings.groupTarget ?? defaultGroupTarget(days),
+  };
 }

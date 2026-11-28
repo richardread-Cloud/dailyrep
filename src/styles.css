@@ -289,3 +289,52 @@ ol.live li.on::marker { color: var(--accent-text); font-weight: 700; }
 
 .empty { text-align: center; padding: 24px 12px; color: var(--muted); display: grid; gap: 10px; justify-items: center; }
 .fatal { max-width: 460px; margin: 0 auto; padding: 40px 20px; display: grid; gap: 12px; }
+
+/* Progress tabs */
+.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.tabs button { min-height: 44px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--ink); font-weight: 700; border-bottom-color: var(--accent); }
+
+/* Workload: week report card (inverted colours, so it stands out in light and dark) */
+.report { background: var(--ink); color: var(--bg); border-radius: 22px; padding: 18px; display: grid; gap: 16px; }
+.report .eyebrow, .report-muted { color: color-mix(in srgb, var(--bg) 68%, transparent); }
+.report-week { font-family: var(--display); font-size: 26px; font-weight: 700; line-height: 1.1; }
+.report-nav { width: 44px; height: 44px; border-radius: 12px; font-size: 22px; background: color-mix(in srgb, var(--bg) 12%, transparent); }
+.report-nav.light { background: var(--bg); }
+.report-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tile { border-radius: 14px; padding: 10px 12px; display: grid; gap: 1px; align-content: start; background: color-mix(in srgb, var(--bg) 10%, transparent); }
+.report-tiles.light .tile { background: var(--surface); border: 1px solid var(--line); }
+.report-tiles.light .tile.accent { background: var(--soft); border-color: transparent; }
+.tile-val { font-size: 22px; font-weight: 700; line-height: 1.15; }
+.tile-delta { color: color-mix(in srgb, var(--bg) 68%, transparent); }
+.tile-delta.up { color: var(--good-soft); font-weight: 600; }
+.tile-delta.down { color: var(--warn-soft); font-weight: 600; }
+.goal-ring { flex: none; }
+.ring-track { fill: none; stroke: color-mix(in srgb, var(--bg) 18%, transparent); stroke-width: 10; }
+.ring-fill { fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round; }
+.ring-text { fill: currentColor; font-family: var(--display); font-size: 26px; font-weight: 700; }
+.balance { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.balance-tile { border-radius: 12px; padding: 8px 10px; display: grid; }
+.balance-tile.none { border: 1px dashed color-mix(in srgb, var(--bg) 35%, transparent); }
+.balance-n { font-size: 24px; font-weight: 700; line-height: 1.1; }
+
+.chart .wbar { fill: var(--soft); }
+.chart .wbar.on { fill: var(--chart); }
+.group-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 60px; }
+.group-ex { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group-n { font-size: 22px; font-weight: 700; min-width: 24px; text-align: right; }
+.mini-bars { display: flex; align-items: flex-end; gap: 2px; height: 26px; flex: none; }
+.mini-bars span { width: 4px; border-radius: 2px; background: var(--line); }
+.mini-bars span.on { background: var(--chart); }
+.chip { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 3px 6px; min-width: 66px; text-align: center; flex: none; }
+.chip-on { background: var(--good-soft); color: var(--good); }
+.chip-under, .chip-none { background: var(--warn-soft); color: var(--warn); }
+.chip-over { background: var(--soft); color: var(--accent-text); }
+
+/* Consistency: month calendar */
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; text-align: center; }
+.cal-head { font-size: 12px; color: var(--muted); }
+.cal-day { height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 14px; font-weight: 600; background: var(--bg); color: var(--muted); }
+.cal-day.on { background: var(--chart); color: #fff; }
+.cal-day.future { background: none; color: var(--line); }
+.cal-day.today { box-shadow: 0 0 0 2px var(--ink); }

@@ -8,7 +8,7 @@ import { HistoryScreen } from './screens/HistoryScreen';
 import { Home } from './screens/Home';
 import { Onboarding } from './screens/Onboarding';
 import { ProgramScreen } from './screens/ProgramScreen';
-import { ProgressScreen } from './screens/ProgressScreen';
+import { ProgressScreen, type ProgressTab } from './screens/ProgressScreen';
 import { SessionScreen } from './screens/SessionScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { SummaryScreen } from './screens/SummaryScreen';
@@ -20,7 +20,7 @@ export type Route =
   | { name: 'summary'; id: string; back?: Route }
   | { name: 'program' }
   | { name: 'template'; id: string }
-  | { name: 'progress' }
+  | { name: 'progress'; tab?: ProgressTab }
   | { name: 'history' }
   | { name: 'exercise'; id: string; from: Route }
   | { name: 'settings' };
@@ -59,7 +59,7 @@ export function App() {
     case 'summary': return <SummaryScreen id={route.id} go={go} back={route.back} />;
     case 'program': return <ProgramScreen go={go} />;
     case 'template': return <TemplateScreen id={route.id} go={go} />;
-    case 'progress': return <ProgressScreen go={go} />;
+    case 'progress': return <ProgressScreen go={go} tab={route.tab ?? 'strength'} />;
     case 'history': return <HistoryScreen go={go} />;
     case 'exercise': return <ExerciseScreen key={route.id} id={route.id} back={route.from} go={go} />;
     case 'settings': return <SettingsScreen go={go} />;

@@ -94,6 +94,18 @@ _Avoid_: Max, PR, e1RM
 An Exercise's all-time best: Estimated 1RM, heaviest Set, most reps in a Set, or most volume in a Session. A Session sets one only by beating every earlier Session of that Exercise, so a Baseline never does, and more reps at the same weight counts as a reps record, not a heavier Set.
 _Avoid_: PB, best, max
 
+**Weekly Goal**:
+How many Sessions a week the Lifter aims for, one per Template in the Cycle unless changed; a week that meets it extends the Streak.
+_Avoid_: Frequency target, plan
+
+**Streak**:
+Weeks in a row, up to now, that met the Weekly Goal. The current week counts once it's met and never breaks the Streak while it's still under way.
+_Avoid_: Chain, run
+
+**Group Target**:
+The range of Working Sets per muscle group per week the Lifter aims for (10–20 by default, 6–12 for a 2-day Cycle); each Exercise counts toward its main group only. Weeks run Monday to Sunday.
+_Avoid_: Volume landmark, MEV/MRV
+
 **Rep Max**:
 The weight a Lifter is predicted to manage for a given number of reps (1, 3, 5, 8, 10 or 12), worked back from the current Estimated 1RM and rounded down to the Increment.
 _Avoid_: Percentage chart, RM table

@@ -11,6 +11,10 @@ export interface Settings {
   /** Index into the Cycle (Templates by order) of the Template suggested next. */
   nextTemplate: number;
   onboarded: boolean;
+  /** Sessions a week the Lifter aims for; absent means one per Template in the Cycle. */
+  weeklyGoal?: number;
+  /** Working Sets per muscle group a week, low and high; absent means a default from the Cycle's length. */
+  groupTarget?: [number, number];
 }
 
 /** A Lifter's settings and progression state for one Exercise. */
