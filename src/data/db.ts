@@ -133,6 +133,13 @@ export interface LoggedSet {
   loggedAt: number;
 }
 
+/** One weigh-in, in the Lifter's unit. */
+export interface Bodyweight {
+  id: string;
+  at: number;
+  weight: number;
+}
+
 export class DailyRepDB extends Dexie {
   settings!: Table<Settings, string>;
   exercises!: Table<ExerciseState, string>;
@@ -140,6 +147,7 @@ export class DailyRepDB extends Dexie {
   sessions!: Table<Session, string>;
   sets!: Table<LoggedSet, string>;
   customExercises!: Table<CustomExercise, string>;
+  bodyweights!: Table<Bodyweight, string>;
 
   constructor(name = 'dailyrep') {
     super(name);
@@ -151,6 +159,7 @@ export class DailyRepDB extends Dexie {
       sets: 'id, sessionId, exerciseId, [exerciseId+loggedAt]',
     });
     this.version(2).stores({ customExercises: 'id' });
+    this.version(3).stores({ bodyweights: 'id, at' });
   }
 }
 

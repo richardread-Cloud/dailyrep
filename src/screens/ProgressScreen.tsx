@@ -2,7 +2,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import type { Go } from '../App';
 import { db } from '../data/db';
-import { allExerciseHistories, getSettings, workloadData, type HistoryPoint } from '../data/repo';
+import { BodyweightCard, NeedsAttention } from '../components/StrengthCards';
+import { allExerciseHistories, bodyweights, getSettings, progressionEvents, workloadData, type HistoryPoint } from '../data/repo';
+import { needsAttention } from '../domain/attention';
 import { ConsistencyTab, WorkloadTab } from './ProgressWorkload';
 import { measureFor, recordsSet, topWeight, valueOf, type RecordKind } from '../domain/strength';
 import { fmtNum } from '../domain/units';
@@ -50,14 +52,16 @@ export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
   const [view, setView] = useState<View>('e1rm');
   const data = useLiveQuery(async () => ({
     histories: await allExerciseHistories(),
-    stalls: new Map((await db.exercises.toArray()).map((e) => [e.id, e.stallCount])),
+    states: new Map((await db.exercises.toArray()).map((e) => [e.id, e])),
+    events: await progressionEvents(),
+    bodyweights: await bodyweights(),
     unit: (await getSettings()).unit,
     workload: await workloadData(),
   }), []);
   if (!data) return null;
   const since = Date.now() - WEEK;
   const rows = [...data.histories.entries()]
-    .map(([id, h]) => row(id, h, data.stalls.get(id) ?? 0, view, data.unit, since))
+    .map(([id, h]) => row(id, h, data.states.get(id)?.stallCount ?? 0, view, data.unit, since))
     .sort((a, b) => b.history[b.history.length - 1].date - a.history[a.history.length - 1].date);
   const withRecords = rows.filter((r) => r.recent.length);
   const recordCount = withRecords.reduce((a, r) => a + r.recent.length, 0);
@@ -67,6 +71,15 @@ export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
     const recs = recordsSet(r.history, measureFor(r.lib?.equipment ?? 'barbell'));
     r.history.forEach((p, i) => { if (recs[i].length) recordsBySession.set(p.sessionId, [...(recordsBySession.get(p.sessionId) ?? []), { exerciseId: r.id, count: recs[i].length }]); });
   }
+  const attention = needsAttention([...data.histories.entries()].flatMap(([id, h]) => {
+    const st = data.states.get(id);
+    if (!st) return [];
+    return [{
+      exerciseId: id, stallCount: st.stallCount, targetWeight: st.targetWeight, increment: st.increment, repsOnly: !!libraryExercise(id)?.repsOnly,
+      events: (data.events.get(id) ?? []).map((e) => ({ date: e.date, kind: e.kind, nextWeight: e.nextWeight })),
+      tops: h.map((p) => ({ date: p.date, weight: p.topWeight })),
+    }];
+  }), Date.now());
   const setTab = (t: ProgressTab) => go({ name: 'progress', tab: t });
 
   return (
@@ -84,6 +97,8 @@ export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
         <div className="empty card"><p>Finish your first session to see your progress here.</p></div>
       ) : (
         <>
+          <BodyweightCard log={data.bodyweights} histories={data.histories} unit={data.unit} />
+          <NeedsAttention items={attention} unit={data.unit} go={go} />
           {recordCount > 0 && (
             <section className="records-banner">
               <Trophy size={30} />

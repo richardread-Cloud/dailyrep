@@ -4,9 +4,10 @@ import type { Go, Route } from '../App';
 import { CustomExerciseForm, equipmentLabel } from '../components/CustomExerciseForm';
 import { Demo, HowToSheet } from '../components/Demo';
 import { ExercisePicker } from '../components/ExercisePicker';
+import { ProgressTimeline } from '../components/ProgressTimeline';
 import { StrengthPanel } from '../components/StrengthPanel';
 import { db } from '../data/db';
-import { ensureExercises, exerciseHistory, getSettings, setTarget, updateCustomExercise, updateExerciseSettings } from '../data/repo';
+import { bodyweights, ensureExercises, exerciseHistory, getSettings, progressionEvents, setTarget, updateCustomExercise, updateExerciseSettings } from '../data/repo';
 import { fmtNum, fmtWeight } from '../domain/units';
 import { alternatives, libraryExercise } from '../lib/library';
 
@@ -17,7 +18,10 @@ const day = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'num
 export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: Go }) {
   const lib = libraryExercise(id);
   useEffect(() => { void ensureExercises([id]); }, [id]);
-  const data = useLiveQuery(async () => ({ ex: await db.exercises.get(id), history: await exerciseHistory(id), unit: (await getSettings()).unit }), [id]);
+  const data = useLiveQuery(async () => ({
+    ex: await db.exercises.get(id), history: await exerciseHistory(id), unit: (await getSettings()).unit,
+    events: (await progressionEvents()).get(id) ?? [], bodyweight: (await bodyweights()).at(-1)?.weight ?? null,
+  }), [id]);
   const [howTo, setHowTo] = useState(false);
   const [editing, setEditing] = useState(false);
   const [browsing, setBrowsing] = useState(false);
@@ -25,7 +29,7 @@ export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: 
   const openAlt = (altId: string) => go({ name: 'exercise', id: altId, from: { name: 'exercise', id, from: back } });
   const [target, setTargetText] = useState<string | null>(null);
   if (!lib || !data?.ex) return null;
-  const { ex, history, unit } = data;
+  const { ex, history, unit, events, bodyweight } = data;
   const bw = lib.equipment === 'bodyweight';
 
   const save = (patch: Partial<Pick<typeof ex, 'repMin' | 'repMax' | 'increment' | 'restSec'>>) =>
@@ -52,7 +56,8 @@ export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: 
         )}
       </div>
 
-      <StrengthPanel history={history} lib={lib} ex={ex} unit={unit} />
+      <StrengthPanel history={history} lib={lib} ex={ex} unit={unit} bodyweight={bodyweight} />
+      <ProgressTimeline events={events} history={history} lib={lib} unit={unit} />
 
       <section className="card stack">
         <h2 className="subtitle">Next session</h2>

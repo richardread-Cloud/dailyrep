@@ -5,7 +5,7 @@ import { defaultGroupTarget, defaultWeeklyGoal } from '../domain/workload';
 import { barWeight, defaultIncrement, fmtNum, fmtWeight, type Unit } from '../domain/units';
 import { customExercise, libraryExercise, mainMuscle, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
 import {
-  db, type CoachSuggestion, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionFeedback, type SessionUi,
+  db, type Bodyweight, type CoachSuggestion, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionFeedback, type SessionUi,
   type Settings,
   type Slot, type Template,
 } from './db';
@@ -124,6 +124,7 @@ export async function acceptStarterProgram(programId = STARTER_PROGRAMS[0].id, b
   const now = Date.now();
   await db.templates.bulkPut(templates.map((t, i) => ({ id: uid(), name: t.name, order: existing + i, slots: t.slots.map((s) => ({ ...s })), updatedAt: now })));
   await ensureExercises(templates.flatMap((t) => t.slots.map((s) => s.exerciseId)));
+  if (bodyweight && bodyweight > 0) await logBodyweight(bodyweight);
   if (bodyweight && bodyweight > 0 && startingWeights) {
     const { unit } = await getSettings();
     for (const [id, { ratio, bar }] of Object.entries(startingWeights)) {
@@ -680,15 +681,17 @@ export interface Backup {
   sets: LoggedSet[];
   /** Absent in backups made before Custom Exercises existed. */
   customExercises?: CustomExercise[];
+  /** Absent in backups made before the bodyweight log existed. */
+  bodyweights?: Bodyweight[];
 }
 
-const allTables = () => [db.settings, db.exercises, db.templates, db.sessions, db.sets, db.customExercises];
+const allTables = () => [db.settings, db.exercises, db.templates, db.sessions, db.sets, db.customExercises, db.bodyweights];
 
 export async function exportAll(): Promise<Backup> {
   return {
     app: 'DailyRep', version: 1, exportedAt: new Date().toISOString(),
     settings: await db.settings.toArray(), exercises: await db.exercises.toArray(), templates: await db.templates.toArray(),
-    sessions: await db.sessions.toArray(), sets: await db.sets.toArray(), customExercises: await db.customExercises.toArray(),
+    sessions: await db.sessions.toArray(), sets: await db.sets.toArray(), customExercises: await db.customExercises.toArray(), bodyweights: await db.bodyweights.toArray(),
   };
 }
 
@@ -703,6 +706,7 @@ export async function importAll(text: string): Promise<void> {
     await db.sessions.bulkPut(b.sessions);
     await db.sets.bulkPut(b.sets);
     await db.customExercises.bulkPut(b.customExercises ?? []);
+    await db.bodyweights.bulkPut(b.bodyweights ?? []);
   });
 }
 
@@ -734,4 +738,27 @@ export async function workloadData(): Promise<WorkloadData> {
     weeklyGoal: settings.weeklyGoal ?? defaultWeeklyGoal(days),
     groupTarget: settings.groupTarget ?? defaultGroupTarget(days),
   };
+}
+
+// ---------- bodyweight and progression history (Progress: Strength tab, Exercise screen) ----------
+
+export async function logBodyweight(weight: number, at = Date.now()): Promise<void> {
+  if (!(weight > 0)) throw new Error('Enter your bodyweight.');
+  await db.bodyweights.put({ id: uid(), at, weight });
+}
+
+/** Every weigh-in, oldest first. */
+export async function bodyweights(): Promise<Bodyweight[]> {
+  return db.bodyweights.orderBy('at').toArray();
+}
+
+/** One Double Progression decision for an Exercise, from a finished Session. */
+export interface ProgressionEvent extends ExerciseResult { sessionId: string; date: number }
+
+/** Every Exercise's progression decisions, oldest first, from Sessions that count. */
+export async function progressionEvents(): Promise<Map<string, ProgressionEvent[]>> {
+  const sessions = (await db.sessions.filter(counts).toArray()).sort((a, b) => a.startedAt - b.startedAt);
+  const out = new Map<string, ProgressionEvent[]>();
+  for (const s of sessions) for (const r of s.results ?? []) out.set(r.exerciseId, [...(out.get(r.exerciseId) ?? []), { ...r, sessionId: s.id, date: s.startedAt }]);
+  return out;
 }

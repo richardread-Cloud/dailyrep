@@ -4,6 +4,7 @@ import { estimate1RM } from '../domain/progression';
 import {
   currentStrength, measureFor, mostRepsSet, personalRecords, recordsSet, repMaxes, valueOf, type PersonalRecord, type SetLike,
 } from '../domain/strength';
+import { timesBodyweight } from '../domain/attention';
 import { fmtNum, fmtWeight, type Unit } from '../domain/units';
 import type { LibraryExercise } from '../lib/library';
 import { ProgressChart } from './ProgressChart';
@@ -12,7 +13,7 @@ const day = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'num
 const big = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 /** An Exercise's strength at a glance: where it is now, how it got there, its records and what it could lift for each rep count. */
-export function StrengthPanel({ history, lib, ex, unit }: { history: HistoryPoint[]; lib: LibraryExercise; ex: ExerciseState; unit: Unit }) {
+export function StrengthPanel({ history, lib, ex, unit, bodyweight }: { history: HistoryPoint[]; lib: LibraryExercise; ex: ExerciseState; unit: Unit; bodyweight: number | null }) {
   const measure = measureFor(lib.equipment);
   const now = currentStrength(history, measure);
   if (!now) return null;
@@ -39,7 +40,10 @@ export function StrengthPanel({ history, lib, ex, unit }: { history: HistoryPoin
       <section className="card stack strength-hero">
         <span className="eyebrow">{measure === 'reps' ? 'Best reps in a set' : 'Estimated 1-rep max'}</span>
         <div className="hero-num"><span className="num">{fmtNum(now.now)}</span><span className="num unit">{suffix}</span></div>
-        {trend}
+        <span className="row" style={{ gap: 8 }}>
+          {trend}
+          {measure === 'e1rm' && lib.equipment === 'barbell' && bodyweight ? <span className="trend">{timesBodyweight(now.now, bodyweight).toFixed(2)}× bodyweight</span> : null}
+        </span>
         <span className="small muted">From your best recent set: {setText(bestSet)} on {day(now.from.date)}</span>
       </section>
 

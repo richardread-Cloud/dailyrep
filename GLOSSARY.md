@@ -94,6 +94,14 @@ _Avoid_: Max, PR, e1RM
 An Exercise's all-time best: Estimated 1RM, heaviest Set, most reps in a Set, or most volume in a Session. A Session sets one only by beating every earlier Session of that Exercise, so a Baseline never does, and more reps at the same weight counts as a reps record, not a heavier Set.
 _Avoid_: PB, best, max
 
+**Bodyweight**:
+A weigh-in the Lifter logs now and then (the one entered at onboarding is the first). The latest is used to show barbell lifts' Estimated 1RM as a multiple of bodyweight; older ones give the starting multiple.
+_Avoid_: Weight (ambiguous with load), body mass
+
+**Needs Attention**:
+An Exercise one Session away from a Deload (two Sessions without progress), Deloaded in the last four weeks, or a Reps-only Exercise that has stopped gaining reps; listed on the Strength tab with what happens next.
+_Avoid_: Warning, alert
+
 **Weekly Goal**:
 How many Sessions a week the Lifter aims for, one per Template in the Cycle unless changed; a week that meets it extends the Streak.
 _Avoid_: Frequency target, plan
