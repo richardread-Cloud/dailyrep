@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import type { Go } from '../App';
-import { getClaudeKey, setClaudeKey } from '../data/coachKey';
+import { cleanKey, getClaudeKey, keyProblem, setClaudeKey } from '../data/coachKey';
 import { eraseAll, exportAll, getSettings, importAll, trainingReport, updateSettings } from '../data/repo';
 
 // Embedded test pages (inside another page's frame) can't start downloads, so only offer a file when running on its own.
@@ -125,13 +125,26 @@ function CoachSettings() {
   const [saved, setSaved] = useState(getClaudeKey());
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState<string | null>(null);
-  const save = () => {
-    if (!draft.trim().startsWith('sk-ant-')) { setNote('That doesn’t look like an Anthropic API key. It starts with sk-ant-.'); return; }
+  const [checking, setChecking] = useState(false);
+  /** Ask Anthropic whether the key works. Resolves to the problem, or null when it's fine. */
+  const check = async (key: string): Promise<string | null> => {
+    setChecking(true);
+    try { return await (await import('../data/coach')).testClaudeKey(key); }
+    catch { return "Couldn't load the coach. Check your signal and try again."; }
+    finally { setChecking(false); }
+  };
+  const save = async () => {
+    const problem = keyProblem(draft);
+    if (problem) { setNote(problem); return; }
+    setNote('Checking the key with Anthropic…');
+    const result = await check(cleanKey(draft));
+    if (result && !result.startsWith("Couldn't reach") && !result.startsWith("Couldn't load")) { setNote(result); return; }
     setClaudeKey(draft);
     setSaved(getClaudeKey());
     setDraft('');
-    setNote('Key saved. Claude will review each session you finish.');
+    setNote(result ? `Key saved, but it couldn't be checked: ${result}` : 'Key works and is saved. Claude will review each session you finish.');
   };
+  const test = async () => setNote((await check(saved)) ?? 'Key works. Anthropic accepted it.');
   const remove = () => { setClaudeKey(''); setSaved(''); setNote('Key removed. Sessions won’t be sent to Claude.'); };
 
   return (
@@ -143,15 +156,18 @@ function CoachSettings() {
         Create one at console.anthropic.com. The key stays on this phone and isn’t included in backups.
       </p>
       {saved ? (
-        <div className="row">
-          <span className="small num" style={{ alignSelf: 'center' }}>Key saved · ends …{saved.slice(-4)}</span>
-          <button className="btn" onClick={remove}>Remove key</button>
+        <div className="stack">
+          <span className="small num">Key saved: {saved.slice(0, 14)}…{saved.slice(-4)} ({saved.length} characters)</span>
+          <div className="row">
+            <button className="btn" disabled={checking} onClick={test}>{checking ? 'Checking…' : 'Test key'}</button>
+            <button className="btn" onClick={remove}>Remove key</button>
+          </div>
         </div>
       ) : (
         <div className="row">
-          <input type="password" autoComplete="off" spellCheck={false} placeholder="sk-ant-…" aria-label="Anthropic API key"
+          <input type="text" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="sk-ant-api03-…" aria-label="Anthropic API key"
             value={draft} onChange={(e) => setDraft(e.target.value)} style={{ flex: 1 }} />
-          <button className="btn" disabled={!draft.trim()} onClick={save}>Save key</button>
+          <button className="btn" disabled={!draft.trim() || checking} onClick={save}>{checking ? 'Checking…' : 'Save key'}</button>
         </div>
       )}
       {note && <p className="small" role="status">{note}</p>}

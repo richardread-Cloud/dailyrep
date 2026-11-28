@@ -74,13 +74,46 @@ function parseTargets(input: unknown): RawSuggestion[] {
       : []);
 }
 
+/** The API's own explanation, e.g. "invalid x-api-key" or "Your credit balance is too low…". */
+function apiMessage(e: InstanceType<typeof Anthropic.APIError>): string {
+  const body = e.error as { error?: { message?: unknown } } | undefined;
+  const m = body?.error?.message;
+  return typeof m === 'string' && m ? m : e.message;
+}
+
 const friendly = (e: unknown): string => {
-  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return 'Claude rejected the API key. Check it in Settings.';
-  if (e instanceof Anthropic.RateLimitError) return 'Claude is busy or your API account has hit its limit. Try again in a minute.';
   if (e instanceof Anthropic.APIConnectionError) return "Couldn't reach Claude. Check your signal and try again.";
-  if (e instanceof Anthropic.APIError) return `Claude returned an error (${e.status ?? 'unknown'}). Try again.`;
+  if (e instanceof Anthropic.AuthenticationError) {
+    return `Anthropic says this API key isn't valid (${apiMessage(e)}). In Settings, remove the key and paste the full key again. If you no longer have it, create a new one at console.anthropic.com.`;
+  }
+  if (e instanceof Anthropic.PermissionDeniedError) return `Anthropic accepted the key but refused the request: ${apiMessage(e)}`;
+  if (e instanceof Anthropic.RateLimitError) return `Claude is busy or your API account has hit a limit: ${apiMessage(e)}`;
+  if (e instanceof Anthropic.APIError) {
+    const m = apiMessage(e);
+    if (/credit balance/i.test(m)) return 'Your Anthropic account has no API credit. Add some under Billing at console.anthropic.com, then try again.';
+    return `Claude returned an error (${e.status ?? 'unknown'}): ${m}`;
+  }
   return e instanceof Error ? e.message : String(e);
 };
+
+const client = (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
+
+/**
+ * Check a key with a free request (listing models), so a bad key shows up in Settings rather than after a workout.
+ * Resolves to null when the key works, or the reason it doesn't.
+ */
+export async function testClaudeKey(apiKey: string): Promise<string | null> {
+  try {
+    await client(apiKey).models.retrieve(COACH_MODEL);
+    return null;
+  } catch (e) {
+    return friendly(e);
+  }
+}
+
+/** The refusal-fallback beta may not be enabled for every account; then the request is retried without it. */
+const fallbackUnavailable = (e: unknown) =>
+  (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.PermissionDeniedError) && /fallback|beta/i.test(apiMessage(e));
 
 // One request per Session at a time, even if the Summary screen is left and reopened while it's running.
 const inflight = new Map<string, Promise<string>>();
@@ -100,21 +133,24 @@ export function reviewSession(sessionId: string, onText: (text: string) => void)
   const job = (async () => {
     const apiKey = getClaudeKey();
     if (!apiKey) throw new Error('Add your Claude API key in Settings to get coaching feedback.');
-    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
+    const api = client(apiKey);
     try {
-      const stream = client.beta.messages.stream({
-        model: COACH_MODEL,
-        max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: { effort: 'medium' },
-        system: SYSTEM,
-        tools: [TARGETS_TOOL],
-        tool_choice: { type: 'auto' },
-        messages: [{ role: 'user', content: await sessionReviewPrompt(sessionId) }],
-      });
-      stream.on('text', (_delta, snapshot) => listeners.get(sessionId)?.forEach((f) => f(snapshot)));
-      const msg = await stream.finalMessage();
+      const prompt = await sessionReviewPrompt(sessionId);
+      const send = (withFallback: boolean) => {
+        const stream = api.beta.messages.stream({
+          model: COACH_MODEL,
+          max_tokens: 16000,
+          ...(withFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+          output_config: { effort: 'medium' },
+          system: SYSTEM,
+          tools: [TARGETS_TOOL],
+          tool_choice: { type: 'auto' },
+          messages: [{ role: 'user', content: prompt }],
+        });
+        stream.on('text', (_delta, snapshot) => listeners.get(sessionId)?.forEach((f) => f(snapshot)));
+        return stream.finalMessage();
+      };
+      const msg = await send(true).catch((e: unknown) => { if (fallbackUnavailable(e)) return send(false); throw e; });
       if (msg.stop_reason === 'refusal') throw new Error("Claude couldn't review this session. Try again later.");
       const text = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').trim();
       if (!text) throw new Error('Claude sent back an empty review. Try again.');
