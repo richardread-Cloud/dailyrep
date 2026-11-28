@@ -17,7 +17,7 @@ import { TemplateScreen } from './screens/TemplateScreen';
 export type Route =
   | { name: 'home' }
   | { name: 'session'; id: string }
-  | { name: 'summary'; id: string }
+  | { name: 'summary'; id: string; back?: Route }
   | { name: 'program' }
   | { name: 'template'; id: string }
   | { name: 'progress' }
@@ -56,7 +56,7 @@ export function App() {
   switch (route.name) {
     case 'home': return <Home go={go} />;
     case 'session': return <SessionScreen id={route.id} go={go} />;
-    case 'summary': return <SummaryScreen id={route.id} go={go} />;
+    case 'summary': return <SummaryScreen id={route.id} go={go} back={route.back} />;
     case 'program': return <ProgramScreen go={go} />;
     case 'template': return <TemplateScreen id={route.id} go={go} />;
     case 'progress': return <ProgressScreen go={go} />;

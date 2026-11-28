@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import type { Go } from '../App';
+import { getClaudeKey, setClaudeKey } from '../data/coachKey';
 import { eraseAll, exportAll, getSettings, importAll, trainingReport, updateSettings } from '../data/repo';
 
 // Embedded test pages (inside another page's frame) can't start downloads, so only offer a file when running on its own.
@@ -101,6 +102,8 @@ export function SettingsScreen({ go }: { go: Go }) {
         {reportMsg && <p className="small" role="status">{reportMsg}</p>}
       </section>
 
+      <CoachSettings />
+
       <section className="stack">
         {confirmErase ? (
           <div className="notice warn">
@@ -114,5 +117,44 @@ export function SettingsScreen({ go }: { go: Go }) {
         <p className="small muted">DailyRep {__APP_VERSION__} · data stays on this device</p>
       </section>
     </main>
+  );
+}
+
+/** The Lifter's Anthropic API key for the Coach. It stays in this browser and is left out of backups. */
+function CoachSettings() {
+  const [saved, setSaved] = useState(getClaudeKey());
+  const [draft, setDraft] = useState('');
+  const [note, setNote] = useState<string | null>(null);
+  const save = () => {
+    if (!draft.trim().startsWith('sk-ant-')) { setNote('That doesn’t look like an Anthropic API key. It starts with sk-ant-.'); return; }
+    setClaudeKey(draft);
+    setSaved(getClaudeKey());
+    setDraft('');
+    setNote('Key saved. Claude will review each session you finish.');
+  };
+  const remove = () => { setClaudeKey(''); setSaved(''); setNote('Key removed. Sessions won’t be sent to Claude.'); };
+
+  return (
+    <section className="card stack">
+      <h2 className="subtitle">Coach feedback from Claude</h2>
+      <p className="small muted">
+        When you finish a session, DailyRep sends its log and your training history to Claude, which reviews the session and suggests
+        weights and reps for next time. This uses your own Anthropic API key, charged to your Anthropic account (a few cents per session).
+        Create one at console.anthropic.com. The key stays on this phone and isn’t included in backups.
+      </p>
+      {saved ? (
+        <div className="row">
+          <span className="small num" style={{ alignSelf: 'center' }}>Key saved · ends …{saved.slice(-4)}</span>
+          <button className="btn" onClick={remove}>Remove key</button>
+        </div>
+      ) : (
+        <div className="row">
+          <input type="password" autoComplete="off" spellCheck={false} placeholder="sk-ant-…" aria-label="Anthropic API key"
+            value={draft} onChange={(e) => setDraft(e.target.value)} style={{ flex: 1 }} />
+          <button className="btn" disabled={!draft.trim()} onClick={save}>Save key</button>
+        </div>
+      )}
+      {note && <p className="small" role="status">{note}</p>}
+    </section>
   );
 }

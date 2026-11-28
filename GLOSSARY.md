@@ -94,6 +94,10 @@ _Avoid_: Max, PR, e1RM
 A warning shown when starting a Session whose Exercises' main muscles were trained the same day or the day before, naming a better day and, if one exists, another Template in the Cycle that's fine to do today; the Lifter can start anyway.
 _Avoid_: Rest warning, overtraining check
 
+**Coach Feedback**:
+Claude's written review of a finished Session, requested automatically when the Session is finished if the Lifter has added an Anthropic API key, with a suggested Target weight and Rep Range for each Exercise next time. Each suggestion that differs from the app's Target is offered on its own and changes the Exercise only if the Lifter accepts it; one whose Exercise has changed since (trained again or edited) is not applied.
+_Avoid_: AI review, analysis
+
 ### Logging
 
 **Session**:

@@ -13,6 +13,8 @@ npm run build:artifact   # one-file test build: dist-artifact/dailyrep.html
 
 **Live app:** https://richardread-cloud.github.io/dailyrep/. On iPhone, open it in Safari and tap Share, then Add to Home Screen. Every push to `main` runs the tests, builds and redeploys (`.github/workflows/deploy.yml`). The app works offline after the first visit.
 
+**Coach Feedback:** add an Anthropic API key in Settings and Claude reviews each session you finish, and offers its suggested weight and rep changes one at a time to accept or keep (see docs/adr/0004).
+
 Google sign-in and Supabase sync come next (see docs/adr/0002 and 0003). Until then, data lives only on the phone, so use Settings, then Backup.
 
 ## Layout

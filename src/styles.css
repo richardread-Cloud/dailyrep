@@ -217,6 +217,12 @@ ol.live li.on::marker { color: var(--accent-text); font-weight: 700; }
 .restbar-btns button { border: 1px solid currentColor; border-radius: 8px; padding: 6px 8px; font-size: 14px; font-weight: 600; }
 
 /* summary */
+.md { display: grid; gap: 8px; font-size: 16px; line-height: 1.45; }
+.md p, .md ul { margin: 0; }
+.md ul { padding-left: 20px; display: grid; gap: 6px; }
+.offer .btn-primary { width: auto; flex: 1; padding: 12px; }
+.offer .btn { flex: 1; }
+.md .md-h { margin: 6px 0 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .result { display: grid; gap: 4px; padding: 12px 14px; }
 .result .kind { font-weight: 700; }
 .kind-up, .kind-prog, .kind-top { color: var(--good); }

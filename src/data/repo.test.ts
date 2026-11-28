@@ -3,7 +3,7 @@ import { db } from './db';
 import {
   acceptStarterProgram, activeSession, addToTemplate, archiveExercise, createCustomExercise, cycle, deleteSet, ensureExercises, exerciseHistory,
   exercisesWithoutTarget, exportAll, finishSession, getSettings, importAll, lastSessionSets, logSet, removeEmptySessions, resolveUnplanned, saveTemplate,
-  recoveryAdvice, sessionSets, setTarget, shortSessions, startSession, swapSlot, trainingReport, unplannedExercises, unusedExercises, updateCustomExercise,
+  answerSuggestion, recoveryAdvice, saveSessionFeedback, sessionReviewPrompt, sessionSets, setTarget, shortSessions, startSession, swapSlot, trainingReport, unplannedExercises, unusedExercises, updateCustomExercise,
   updateExerciseSettings, updateSet,
 } from './repo';
 import { libraryExercise, registerCustomExercises } from '../lib/library';
@@ -379,5 +379,91 @@ describe('recovery advice', () => {
     const advice = await recoveryAdvice(c.id);
     expect(advice).toMatchObject({ muscles: ['quads'], lastName: 'Full Body A', instead: { id: b.id, name: 'Full Body B' } });
     expect(await recoveryAdvice(c.id, Date.now() + 2 * 86_400_000)).toBeNull();
+  });
+});
+
+describe('coach review', () => {
+  it('sends the whole log plus the finished session in detail with the app’s next targets, and keeps the reply', async () => {
+    await acceptStarterProgram();
+    const [a] = await cycle();
+    await setTarget('back-squat', 80);
+    const sid = await start(a.id);
+    for (const [reps, rir] of [[8, 2], [8, 1], [7, 0]]) await logSet(sid, 'back-squat', 80, reps, rir);
+    await finishSession(sid);
+
+    const prompt = await sessionReviewPrompt(sid);
+    expect(prompt).toContain('# My DailyRep training log');
+    expect(prompt).toContain('Please review it and set my targets for next time.');
+    expect(prompt).not.toContain('Please analyse my progress per exercise');
+    const detail = prompt.slice(prompt.indexOf('## The session to review'));
+    expect(detail).toContain('### Back Squat');
+    expect(detail).toContain('- Set 3: 80 kg × 7 @RIR 0');
+    expect(detail).toMatch(/App's decision: .*Next target: 80 kg/);
+
+    await saveSessionFeedback(sid, { text: '## How it went\nSolid.', model: 'claude-opus-5-5', at: 1 });
+    expect((await db.sessions.get(sid))?.feedback?.text).toContain('Solid.');
+  });
+
+  it('refuses a session that is still running', async () => {
+    await acceptStarterProgram();
+    const [a] = await cycle();
+    const sid = await start(a.id);
+    await expect(sessionReviewPrompt(sid)).rejects.toThrow('finished');
+  });
+});
+
+describe('coach suggestions', () => {
+  async function reviewed() {
+    await acceptStarterProgram();
+    const [a] = await cycle();
+    await setTarget('back-squat', 80);
+    const sid = await start(a.id);
+    for (const reps of [8, 8, 7]) await logSet(sid, 'back-squat', 80, reps, 1);
+    await finishSession(sid);
+    const st = (await db.exercises.get('back-squat'))!;
+    return { sid, st };
+  }
+  const suggestions = async (sid: string) => (await db.sessions.get(sid))!.feedback!.suggestions!;
+
+  it('keeps one per performed Exercise, rounds to the Increment and orders the reps', async () => {
+    const { sid, st } = await reviewed();
+    await saveSessionFeedback(sid, { text: 'ok', model: 'm', at: 1 }, [
+      { exerciseId: 'back-squat', weight: 81.3, repMin: 10, repMax: 6, reason: 'Go up.' },
+      { exerciseId: 'back-squat', weight: 100, repMin: 1, repMax: 2, reason: 'Duplicate.' },
+      { exerciseId: 'bench-press', weight: 60, repMin: 8, repMax: 12, reason: 'Not performed.' },
+    ]);
+    expect(await suggestions(sid)).toEqual([{
+      exerciseId: 'back-squat', weight: 82.5, repMin: 6, repMax: 10, reason: 'Go up.',
+      was: { weight: st.targetWeight, repMin: st.repMin, repMax: st.repMax }, status: 'pending',
+    }]);
+  });
+
+  it('marks a suggestion matching the current Target as agreed', async () => {
+    const { sid, st } = await reviewed();
+    await saveSessionFeedback(sid, { text: 'ok', model: 'm', at: 1 }, [
+      { exerciseId: 'back-squat', weight: st.targetWeight!, repMin: st.repMin, repMax: st.repMax, reason: 'Agree.' },
+    ]);
+    expect((await suggestions(sid))[0].status).toBe('agreed');
+  });
+
+  it('accepting applies the weight and Rep Range; keeping changes nothing', async () => {
+    const { sid, st } = await reviewed();
+    await saveSessionFeedback(sid, { text: 'ok', model: 'm', at: 1 }, [{ exerciseId: 'back-squat', weight: 75, repMin: 5, repMax: 8, reason: 'Heavier, fewer.' }]);
+    expect(await answerSuggestion(sid, 'back-squat', false)).toBe('kept');
+    expect(await db.exercises.get('back-squat')).toMatchObject({ targetWeight: st.targetWeight, repMin: st.repMin, repMax: st.repMax });
+
+    await saveSessionFeedback(sid, { text: 'ok', model: 'm', at: 1 }, [{ exerciseId: 'back-squat', weight: 75, repMin: 5, repMax: 8, reason: 'Heavier, fewer.' }]);
+    expect(await answerSuggestion(sid, 'back-squat', true)).toBe('accepted');
+    expect(await db.exercises.get('back-squat')).toMatchObject({ targetWeight: 75, repMin: 5, repMax: 8 });
+    expect((await suggestions(sid))[0].status).toBe('accepted');
+    expect(await answerSuggestion(sid, 'back-squat', true)).toBe('accepted');
+  });
+
+  it("doesn't apply a suggestion once the Exercise has changed since", async () => {
+    const { sid } = await reviewed();
+    await saveSessionFeedback(sid, { text: 'ok', model: 'm', at: 1 }, [{ exerciseId: 'back-squat', weight: 85, repMin: 8, repMax: 12, reason: 'Up.' }]);
+    await setTarget('back-squat', 70);
+    expect(await answerSuggestion(sid, 'back-squat', true)).toBe('stale');
+    expect((await db.exercises.get('back-squat'))?.targetWeight).toBe(70);
   });
 });

@@ -1,10 +1,12 @@
-import { evaluate, withRepRange, withTarget, type ProgressState } from '../domain/progression';
+import { evaluate, roundTo, withRepRange, withTarget, type ProgressState } from '../domain/progression';
 import { recoveryCheck, type PastSession, type RecoveryWarning, type Worked } from '../domain/recovery';
 import { STARTER_PROGRAMS, starterProgram, startingWeight } from '../domain/starterProgram';
 import { barWeight, defaultIncrement, fmtNum, fmtWeight, type Unit } from '../domain/units';
 import { customExercise, libraryExercise, mainMuscle, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
 import {
-  db, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionUi, type Settings, type Slot, type Template,
+  db, type CoachSuggestion, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionFeedback, type SessionUi,
+  type Settings,
+  type Slot, type Template,
 } from './db';
 
 export const uid = (): string =>
@@ -475,8 +477,10 @@ export async function exerciseHistory(exerciseId: string): Promise<HistoryPoint[
 
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 
+const FULL_REVIEW_ASK = 'Please analyse my progress per exercise, my current working weights, any stalls or imbalances, and suggest what to focus on next.';
+
 /** Every finished Session, plus current Targets and the Cycle, as Markdown a person can paste into a chat. */
-export async function trainingReport(): Promise<string> {
+export async function trainingReport(ask = FULL_REVIEW_ASK): Promise<string> {
   const { unit } = await getSettings();
   const sessions = (await db.sessions.filter(counts).toArray()).sort((a, b) => a.startedAt - b.startedAt);
   const sets = await db.sets.toArray();
@@ -497,7 +501,7 @@ export async function trainingReport(): Promise<string> {
     'I track my strength training in DailyRep, which uses double progression: each exercise has a target weight and a rep range;',
     'when every planned set reaches the top of the range the weight goes up by the increment (more if the reps went well past the range),',
     'and after 3 sessions with no progress it deloads. "Baseline" marks the first time an exercise was logged.',
-    'Please analyse my progress per exercise, my current working weights, any stalls or imbalances, and suggest what to focus on next.',
+    ask,
     '',
     `Exported ${day(Date.now())}. Weights are in ${unit}. "RIR" = reps in reserve. "per side" = weight of one dumbbell or one side.`,
     `${sessions.length} finished session${sessions.length === 1 ? '' : 's'}${sessions.length ? `, ${day(sessions[0].startedAt)} to ${day(sessions.at(-1)!.startedAt)}` : ''}.`,
@@ -540,6 +544,111 @@ export async function trainingReport(): Promise<string> {
     }
   }
   return out.join('\n') + '\n';
+}
+
+/**
+ * The full training log followed by the Session just finished in detail: every set, what Double Progression decided,
+ * and the Target it set for next time. This is what's sent to Claude for a coaching review of that Session.
+ */
+export async function sessionReviewPrompt(sessionId: string): Promise<string> {
+  const s = await db.sessions.get(sessionId);
+  if (!s || s.finishedAt === null) throw new Error('Only a finished session can be reviewed.');
+  const { unit } = await getSettings();
+  const log = await trainingReport('I have just finished the session described at the end. Please review it and set my targets for next time.');
+  const sets = await sessionSets(sessionId);
+  const mins = Math.round((s.finishedAt - s.startedAt) / 60000);
+  const out = [
+    '', '## The session to review', '',
+    `${day(s.startedAt)}, ${s.templateName}, ${mins} min, ${sets.length} working sets. Rest is timed between sets.`,
+  ];
+  const ids = [...new Set([...s.plan.map((p) => p.exerciseId), ...sets.map((x) => x.exerciseId)])];
+  for (const id of ids) {
+    const e = await findExercise(id);
+    const st = await db.exercises.get(id);
+    const planned = s.plan.filter((p) => p.exerciseId === id).reduce((a, p) => a + p.sets, 0);
+    const done = sets.filter((x) => x.exerciseId === id);
+    const w = (kg: number) => (e?.repsOnly ? 'bodyweight' : fmtWeight(kg, unit, e?.equipment));
+    out.push('', `### ${e?.name ?? id}${e?.perSide ? ' (per side)' : ''} (exerciseId: ${id})`);
+    out.push(`- Equipment: ${e?.equipment ?? 'unknown'}. Planned ${planned} set${planned === 1 ? '' : 's'}${st ? `, rep range ${st.repMin}–${st.repMax}, increment ${e?.repsOnly ? '—' : `${fmtNum(st.increment)} ${unit}`}` : ''}.`);
+    if (!done.length) { out.push('- Skipped this session.'); continue; }
+    for (const x of done) out.push(`- Set ${x.n}: ${w(x.weight)} × ${x.reps}${x.rir === null ? '' : ` @RIR ${x.rir === 4 ? '4+' : x.rir}`}`);
+    const r = s.results?.find((x) => x.exerciseId === id);
+    if (r) out.push(`- App's decision: ${r.summary}. ${r.detail} Next target: ${w(r.nextWeight)} for ${st ? `${st.repMin}–${st.repMax}` : 'the same'} reps.`);
+    if (st && st.targetWeight !== null && st.targetWeight !== r?.nextWeight) out.push(`- Target has since been changed to ${w(st.targetWeight)}.`);
+  }
+  return log + out.join('\n') + '\n';
+}
+
+/** Claude's raw per-Exercise Target, before it's checked against the Exercise. */
+export interface RawSuggestion {
+  exerciseId: string;
+  weight: number;
+  repMin: number;
+  repMax: number;
+  reason: string;
+}
+
+const sameTarget = (a: { weight: number | null; repMin: number; repMax: number }, b: { weight: number | null; repMin: number; repMax: number }) =>
+  a.weight === b.weight && a.repMin === b.repMin && a.repMax === b.repMax;
+
+/**
+ * Turn Claude's Targets into suggestions the Lifter can answer: only Exercises performed in this Session, one each, weights
+ * rounded to the Exercise's Increment (Reps-only Exercises keep their weight), reps whole and in a sensible order.
+ * A suggestion matching the current Target and Rep Range is "agreed"; anything else waits for the Lifter.
+ */
+export async function checkSuggestions(sessionId: string, raw: RawSuggestion[]): Promise<CoachSuggestion[]> {
+  const performed = new Set((await sessionSets(sessionId)).map((x) => x.exerciseId));
+  const out: CoachSuggestion[] = [];
+  for (const r of raw) {
+    if (!performed.has(r.exerciseId) || out.some((x) => x.exerciseId === r.exerciseId)) continue;
+    const st = await db.exercises.get(r.exerciseId);
+    const lib = await findExercise(r.exerciseId);
+    if (!st || !lib || !Number.isFinite(r.weight) || !Number.isFinite(r.repMin) || !Number.isFinite(r.repMax)) continue;
+    const was = { weight: st.targetWeight, repMin: st.repMin, repMax: st.repMax };
+    const weight = lib.repsOnly ? (st.targetWeight ?? 0) : Math.max(0, roundTo(r.weight, st.increment));
+    let [repMin, repMax] = [Math.round(r.repMin), Math.round(r.repMax)].sort((a, b) => a - b);
+    repMin = Math.min(Math.max(repMin, 1), 100);
+    repMax = Math.min(Math.max(repMax, repMin), 100);
+    const next = { weight, repMin, repMax };
+    out.push({ exerciseId: r.exerciseId, ...next, reason: r.reason.trim(), was, status: sameTarget(next, was) ? 'agreed' : 'pending' });
+  }
+  return out;
+}
+
+export async function saveSessionFeedback(sessionId: string, feedback: Omit<SessionFeedback, 'suggestions'>, raw: RawSuggestion[] = []): Promise<void> {
+  const suggestions = await checkSuggestions(sessionId, raw);
+  await db.sessions.update(sessionId, { feedback: { ...feedback, suggestions } });
+}
+
+/**
+ * The Lifter's answer to one of Claude's suggested changes. Accepting sets the new Rep Range and Target weight, unless the
+ * Exercise's Target or Rep Range has changed since the suggestion arrived (trained again, or edited by hand): then nothing
+ * is applied and the suggestion is marked "stale".
+ */
+export async function answerSuggestion(sessionId: string, exerciseId: string, accept: boolean): Promise<CoachSuggestion['status']> {
+  return db.transaction('rw', [db.sessions, db.exercises], async () => {
+    const s = await db.sessions.get(sessionId);
+    const list = s?.feedback?.suggestions;
+    const i = list?.findIndex((x) => x.exerciseId === exerciseId) ?? -1;
+    if (!s?.feedback || !list || i < 0) throw new Error('That suggestion no longer exists.');
+    const sug = list[i];
+    if (sug.status !== 'pending') return sug.status;
+    let status: CoachSuggestion['status'] = 'kept';
+    if (accept) {
+      const st = await db.exercises.get(exerciseId);
+      if (!st || !sameTarget({ weight: st.targetWeight, repMin: st.repMin, repMax: st.repMax }, sug.was)) status = 'stale';
+      else {
+        if (sug.repMin !== st.repMin || sug.repMax !== st.repMax) {
+          await updateExerciseSettings(exerciseId, { repMin: sug.repMin, repMax: sug.repMax, increment: st.increment, restSec: st.restSec });
+        }
+        if (sug.weight !== st.targetWeight) await setTarget(exerciseId, sug.weight);
+        status = 'accepted';
+      }
+    }
+    const suggestions = list.map((x, j) => (j === i ? { ...x, status } : x));
+    await db.sessions.update(sessionId, { feedback: { ...s.feedback, suggestions } });
+    return status;
+  });
 }
 
 // ---------- backup ----------

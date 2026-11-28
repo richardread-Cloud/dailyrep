@@ -57,6 +57,11 @@ export function HistoryScreen({ go }: { go: Go }) {
                 <div>
                   <span className="eyebrow">{when(s.startedAt)}</span>
                   <h2 className="subtitle">{s.templateName} {!counts(s) && <span className="tag">Under a minute</span>}</h2>
+                  {counts(s) && ids.length > 0 && (
+                    <button className="link small" onClick={() => go({ name: 'summary', id: s.id, back: { name: 'history' } })}>
+                      {s.feedback ? 'Summary and coach feedback ›' : 'Summary · get coach feedback ›'}
+                    </button>
+                  )}
                 </div>
                 {(unplanned.get(s.id) ?? []).map((u) => <Unplanned key={u.exerciseId} sessionId={s.id} templateName={s.templateName} item={u} />)}
                 {ids.length === 0 ? <p className="small muted">No sets logged.</p> : (

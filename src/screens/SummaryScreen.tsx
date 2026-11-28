@@ -1,12 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { Go } from '../App';
+import type { Go, Route } from '../App';
+import { CoachFeedback } from '../components/CoachFeedback';
 import { db } from '../data/db';
 import { getSettings, sessionSets } from '../data/repo';
 import { fmtWeight } from '../domain/units';
 import { libraryExercise } from '../lib/library';
 
 /** After finishing: what changed for each Exercise and why. */
-export function SummaryScreen({ id, go }: { id: string; go: Go }) {
+export function SummaryScreen({ id, go, back }: { id: string; go: Go; back?: Route }) {
   const data = useLiveQuery(async () => ({ session: await db.sessions.get(id), sets: await sessionSets(id), unit: (await getSettings()).unit }), [id]);
   if (!data) return null;
   const { session, sets, unit } = data;
@@ -35,8 +36,9 @@ export function SummaryScreen({ id, go }: { id: string; go: Go }) {
           })}
         </div>
       ) : <p className="muted">No sets were logged, so nothing changed.</p>}
+      {sets.length > 0 && <CoachFeedback session={session} go={go} unit={unit} />}
       <div className="grow" />
-      <button className="btn-primary" onClick={() => go({ name: 'home' })}>Done</button>
+      <button className="btn-primary" onClick={() => go(back ?? { name: 'home' })}>{back ? 'Back' : 'Done'}</button>
     </main>
   );
 }

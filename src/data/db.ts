@@ -90,6 +90,31 @@ export interface Session {
   plan: Slot[];
   ui: SessionUi;
   results?: ExerciseResult[];
+  /** Claude's coaching review of this Session, saved once it has arrived. */
+  feedback?: SessionFeedback;
+}
+
+export interface SessionFeedback {
+  text: string;
+  model: string;
+  at: number;
+  /** Claude's Target for each Exercise performed, offered to the Lifter one change at a time. Absent on older feedback. */
+  suggestions?: CoachSuggestion[];
+}
+
+/**
+ * Claude's next Target for one Exercise. "agreed" means it matched what the app had already set; the rest are changes the
+ * Lifter answers one by one. "stale" means the Exercise changed after the suggestion arrived, so it was not applied.
+ */
+export interface CoachSuggestion {
+  exerciseId: string;
+  weight: number;
+  repMin: number;
+  repMax: number;
+  reason: string;
+  /** The Exercise's Target and Rep Range when the suggestion arrived. */
+  was: { weight: number | null; repMin: number; repMax: number };
+  status: 'agreed' | 'pending' | 'accepted' | 'kept' | 'stale';
 }
 
 /** A logged Working Set. Sets are only ever added (or the last one undone), so they never conflict when syncing. */

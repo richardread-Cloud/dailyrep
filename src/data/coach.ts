@@ -1,0 +1,137 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { getClaudeKey } from './coachKey';
+import { saveSessionFeedback, sessionReviewPrompt, type RawSuggestion } from './repo';
+
+// The Coach: after a Session is finished, its log is sent to Claude for a review with next-session weight and rep targets.
+// DailyRep has no server yet, so the Lifter's own Anthropic API key is kept on this phone (coachKey.ts)
+// and the request goes straight from the browser to the API. Loaded on demand, so the SDK isn't in the main bundle.
+
+export const COACH_MODEL = 'claude-opus-5-5';
+
+const SYSTEM = `You are an experienced strength coach reviewing a session your client just finished in their training app, DailyRep.
+They read your review on their phone right after training, so be specific, warm and direct, and keep it short enough to read in a minute or two.
+
+The app runs double progression on its own and has already set a next target for each exercise; the log says what it decided.
+Judge that decision against the sets, the RIR (reps in reserve) and the history. Agree when it's right; when you'd change it, say exactly what to and why.
+Weights must be ones the client can load: use their unit and keep to multiples of each exercise's increment.
+
+First write the review in Markdown using exactly these sections:
+
+## How it went
+Two or three sentences on the session as a whole: effort, consistency across sets, anything notable compared with earlier sessions.
+
+## Watch out for
+Only if something needs attention (big drop-off between sets, very low RIR, a stall, a skipped exercise, a long or short session). One or two bullets. Leave this section out if nothing does.
+
+## Focus for next time
+One sentence.
+
+Don't repeat the log back, don't add a greeting or sign-off, and don't give medical advice beyond suggesting they check with a professional if something sounds like pain rather than effort.
+
+Then call suggest_next_targets once, with one entry for every exercise performed in the session (not skipped ones), using the exerciseId from the log.
+The app shows each entry that differs from its current target to the client as a change they can accept, with your reason beside it, so don't list the targets in the review text.
+- weight: the working weight for next session in the client's unit (the added load for bodyweight exercises; for bodyweight-only exercises repeat the current target).
+- repMin / repMax: the rep range to aim for on every set. Change the range only when there's a real reason, such as reps far outside it or a goal the history shows.
+- reason: one short sentence the client sees, e.g. "All three sets hit 12 with 2 in reserve, so add a step." When you agree with the app, say so briefly.`;
+
+/** Claude hands back its per-Exercise Targets through this tool, so the app can offer them as changes to accept. */
+const TARGETS_TOOL = {
+  name: 'suggest_next_targets',
+  description: 'Record the next-session target weight and rep range for each exercise performed in the session being reviewed.',
+  strict: true,
+  eager_input_streaming: true,
+  input_schema: {
+    type: 'object' as const,
+    additionalProperties: false,
+    required: ['targets'],
+    properties: {
+      targets: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['exerciseId', 'weight', 'repMin', 'repMax', 'reason'],
+          properties: {
+            exerciseId: { type: 'string', description: 'The exerciseId shown in the log for this exercise.' },
+            weight: { type: 'number', description: "Next session's working weight in the client's unit." },
+            repMin: { type: 'integer', description: 'Bottom of the rep range to aim for.' },
+            repMax: { type: 'integer', description: 'Top of the rep range to aim for.' },
+            reason: { type: 'string', description: 'One short sentence explaining this target.' },
+          },
+        },
+      },
+    },
+  },
+};
+
+/** With eager input streaming the API doesn't validate the tool input, so anything malformed is dropped here. */
+function parseTargets(input: unknown): RawSuggestion[] {
+  const list = (input as { targets?: unknown })?.targets;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((t: Record<string, unknown>) =>
+    typeof t?.exerciseId === 'string' && typeof t.weight === 'number' && typeof t.repMin === 'number' && typeof t.repMax === 'number'
+      ? [{ exerciseId: t.exerciseId, weight: t.weight, repMin: t.repMin, repMax: t.repMax, reason: typeof t.reason === 'string' ? t.reason : '' }]
+      : []);
+}
+
+const friendly = (e: unknown): string => {
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return 'Claude rejected the API key. Check it in Settings.';
+  if (e instanceof Anthropic.RateLimitError) return 'Claude is busy or your API account has hit its limit. Try again in a minute.';
+  if (e instanceof Anthropic.APIConnectionError) return "Couldn't reach Claude. Check your signal and try again.";
+  if (e instanceof Anthropic.APIError) return `Claude returned an error (${e.status ?? 'unknown'}). Try again.`;
+  return e instanceof Error ? e.message : String(e);
+};
+
+// One request per Session at a time, even if the Summary screen is left and reopened while it's running.
+const inflight = new Map<string, Promise<string>>();
+const listeners = new Map<string, Set<(text: string) => void>>();
+
+/**
+ * Ask Claude to review a finished Session. `onText` receives the reply so far as it streams in.
+ * The finished reply is saved on the Session, so it's only ever requested once per Session unless it fails.
+ */
+export function reviewSession(sessionId: string, onText: (text: string) => void): Promise<string> {
+  const subs = listeners.get(sessionId) ?? new Set();
+  subs.add(onText);
+  listeners.set(sessionId, subs);
+  const running = inflight.get(sessionId);
+  if (running) return running;
+
+  const job = (async () => {
+    const apiKey = getClaudeKey();
+    if (!apiKey) throw new Error('Add your Claude API key in Settings to get coaching feedback.');
+    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
+    try {
+      const stream = client.beta.messages.stream({
+        model: COACH_MODEL,
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: 'medium' },
+        system: SYSTEM,
+        tools: [TARGETS_TOOL],
+        tool_choice: { type: 'auto' },
+        messages: [{ role: 'user', content: await sessionReviewPrompt(sessionId) }],
+      });
+      stream.on('text', (_delta, snapshot) => listeners.get(sessionId)?.forEach((f) => f(snapshot)));
+      const msg = await stream.finalMessage();
+      if (msg.stop_reason === 'refusal') throw new Error("Claude couldn't review this session. Try again later.");
+      const text = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').trim();
+      if (!text) throw new Error('Claude sent back an empty review. Try again.');
+      // A reply cut off at max_tokens may carry a half-written tool call, so its targets aren't trusted.
+      const call = msg.stop_reason === 'max_tokens' ? undefined : msg.content.find((b) => b.type === 'tool_use' && b.name === TARGETS_TOOL.name);
+      const targets = call && call.type === 'tool_use' ? parseTargets(call.input) : [];
+      await saveSessionFeedback(sessionId, { text, model: msg.model, at: Date.now() }, targets);
+      return text;
+    } catch (e) {
+      throw new Error(friendly(e));
+    }
+  })().finally(() => { inflight.delete(sessionId); listeners.delete(sessionId); });
+  inflight.set(sessionId, job);
+  return job;
+}
+
+/** Stop sending stream updates to a screen that has closed; the request itself carries on and saves its result. */
+export function stopListening(sessionId: string, onText: (text: string) => void): void {
+  listeners.get(sessionId)?.delete(onText);
+}
