@@ -378,3 +378,34 @@ ol.live li.on::marker { color: var(--accent-text); font-weight: 700; }
 .review-icon svg { fill: none; stroke: var(--accent-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .btn-dark { background: var(--ink); color: var(--bg); border-radius: 12px; padding: 0 16px; min-height: 44px; font-weight: 600; }
 .tag-new { font-size: 12px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-radius: 6px; padding: 2px 6px; }
+
+/* Strength levels (DailyRep's own bands) */
+.lv0 { background: var(--line); }
+.lv1 { background: #f6d3bd; }
+.lv2 { background: #f3a978; }
+.lv3 { background: #e07a3c; }
+.lv4 { background: #a9481a; }
+.level-chip { font-size: 13px; font-weight: 700; border-radius: 999px; padding: 2px 10px; color: #2c2c24; white-space: nowrap; }
+.level-chip.lv3 { color: #2c2c24; }
+.level-chip.lv4 { color: #fff; }
+.level-chip.lv-none { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.level-bar { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; height: 12px; }
+.level-bar > span { border-radius: 3px; }
+.level-bar > i { position: absolute; top: -5px; width: 4px; height: 22px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
+.level-key { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; text-align: center; font-size: 11px; }
+.level-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; display: inline-block; vertical-align: -2px; margin-right: 6px; }
+.level-dot.you { background: var(--bg); box-shadow: 0 0 0 2px var(--bg); }
+.levels-explainer summary { cursor: pointer; list-style: none; }
+.levels-explainer summary::-webkit-details-marker { display: none; }
+.levels-explainer ul { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.milestone { background: var(--soft); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; }
+.milestone-label { color: color-mix(in srgb, var(--ink) 75%, var(--soft)); }
+.milestone-val { font-size: 24px; font-weight: 700; line-height: 1.15; }
+.ladder { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ladder li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; }
+.ladder li.you { background: var(--ink); color: var(--bg); }
+.ladder li.you .muted { color: inherit; }
+.ladder li .level-dot { margin-right: 0; }
+.ladder-name { font-weight: 600; }
+.ladder li.you .ladder-name { font-weight: 700; }
+.ladder-kg { font-size: 20px; font-weight: 700; }

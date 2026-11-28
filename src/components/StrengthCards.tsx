@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Go } from '../App';
-import type { Bodyweight } from '../data/db';
+import type { Bodyweight, Settings } from '../data/db';
+import { LevelBar, LevelChip, levelFor, levelName, LevelsExplainer, LevelsPrompt } from './Levels';
 import { logBodyweight, type HistoryPoint } from '../data/repo';
 import { bodyweightAt, timesBodyweight, type Attention } from '../domain/attention';
 import { currentStrength, valueOf } from '../domain/strength';
@@ -15,7 +16,8 @@ const ago = (t: number) => {
 const name = (id: string) => libraryExercise(id)?.name ?? 'Exercise';
 
 /** The Lifter's bodyweight, and each barbell lift's Estimated 1RM as a multiple of it. */
-export function BodyweightCard({ log, histories, unit }: { log: Bodyweight[]; histories: Map<string, HistoryPoint[]>; unit: Unit }) {
+export function BodyweightCard({ log, histories, settings, go }: { log: Bodyweight[]; histories: Map<string, HistoryPoint[]>; settings: Settings; go: Go }) {
+  const unit = settings.unit;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +35,7 @@ export function BodyweightCard({ log, histories, unit }: { log: Bodyweight[]; hi
       const ratio = timesBodyweight(now.now, latest.weight);
       const firstBw = bodyweightAt(log, h[0].date) ?? latest.weight;
       const was = timesBodyweight(valueOf(h[0], 'e1rm'), firstBw);
-      return { id, ratio, was, firstDate: h[0].date, sessions: h.length };
+      return { id, ratio, was, firstDate: h[0].date, sessions: h.length, e1rm: now.now, level: levelFor(id, now.now, settings, latest.weight) };
     })
     .sort((a, b) => b.ratio - a.ratio)
     .slice(0, 6) : [];
@@ -54,7 +56,7 @@ export function BodyweightCard({ log, histories, unit }: { log: Bodyweight[]; hi
     return (
       <section className="card stack">
         <h2 className="subtitle">Strength for your size</h2>
-        <p className="small muted">Add your bodyweight to see each lift as a multiple of it, e.g. a squat of 1.5× bodyweight. It stays on this phone.</p>
+        <p className="small muted">Add your bodyweight to see each lift as a multiple of it, e.g. a squat of 1.5× bodyweight, and how it compares with typical levels for your size and age. It stays on this phone.</p>
         {input}
         {error && <p className="small" role="alert">{error}</p>}
       </section>
@@ -75,8 +77,24 @@ export function BodyweightCard({ log, histories, unit }: { log: Bodyweight[]; hi
       {error && <p className="small" role="alert">{error}</p>}
       {lifts.length > 0 && (
         <>
-          <h2 className="subtitle">Strength for your size</h2>
-          {lifts.map((l) => (
+          <div className="stack" style={{ gap: 0 }}>
+            <h2 className="subtitle">Strength for your size</h2>
+            {lifts.some((l) => l.level) && <span className="small muted">{lifts.find((l) => l.level)!.level!.profile}</span>}
+          </div>
+          {(!settings.sex || !settings.ageBand) && <LevelsPrompt go={go} needsBodyweight={false} />}
+          {lifts.map((l) => l.level ? (
+            <div key={l.id} className="rel">
+              <div className="spread">
+                <span className="name">{name(l.id)}</span>
+                <LevelChip level={l.level.placement.level} />
+              </div>
+              <LevelBar info={l.level} label={name(l.id)} />
+              <div className="spread small">
+                <span className="muted">{fmtNum(l.e1rm)} {unit} est. 1RM · {l.ratio.toFixed(2)}×</span>
+                <b>{l.level.placement.next ? `${levelName(l.level.placement.next.level)} at ${fmtNum(Math.round(l.level.placement.next.weight))} ${unit}` : 'Top level'}</b>
+              </div>
+            </div>
+          ) : (
             <div key={l.id} className="rel">
               <div className="spread">
                 <span className="name">{name(l.id)}</span>
@@ -93,7 +111,11 @@ export function BodyweightCard({ log, histories, unit }: { log: Bodyweight[]; hi
               </span>
             </div>
           ))}
-          <div className="spread small muted"><span>Marks at 1×, 1.5× and 2×</span><span>est. 1RM ÷ bodyweight</span></div>
+          {lifts.some((l) => l.level) && (
+            <div className="level-key small muted" aria-hidden="true"><span>Active</span><span>Beginner</span><span>Inter­mediate</span><span>Advanced</span><span>Elite</span></div>
+          )}
+          {lifts.some((l) => !l.level) && <div className="spread small muted"><span>Marks at 1×, 1.5× and 2×</span><span>est. 1RM ÷ bodyweight</span></div>}
+          {lifts.some((l) => l.level) && <LevelsExplainer />}
         </>
       )}
     </section>

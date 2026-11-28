@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { AgeBand, Sex } from '../domain/levels';
 import type { OutcomeKind } from '../domain/progression';
 import type { Equipment, Unit } from '../domain/units';
 import type { Group } from '../lib/library';
@@ -15,6 +16,9 @@ export interface Settings {
   weeklyGoal?: number;
   /** Working Sets per muscle group a week, low and high; absent means a default from the Cycle's length. */
   groupTarget?: [number, number];
+  /** For strength levels only. Absent or null means not given, and levels stay hidden. */
+  sex?: Sex | null;
+  ageBand?: AgeBand | null;
 }
 
 /** A Lifter's settings and progression state for one Exercise. */

@@ -19,7 +19,7 @@ export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: 
   const lib = libraryExercise(id);
   useEffect(() => { void ensureExercises([id]); }, [id]);
   const data = useLiveQuery(async () => ({
-    ex: await db.exercises.get(id), history: await exerciseHistory(id), unit: (await getSettings()).unit,
+    ex: await db.exercises.get(id), history: await exerciseHistory(id), unit: (await getSettings()).unit, settings: await getSettings(),
     events: (await progressionEvents()).get(id) ?? [], bodyweight: (await bodyweights()).at(-1)?.weight ?? null,
   }), [id]);
   const [howTo, setHowTo] = useState(false);
@@ -29,7 +29,7 @@ export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: 
   const openAlt = (altId: string) => go({ name: 'exercise', id: altId, from: { name: 'exercise', id, from: back } });
   const [target, setTargetText] = useState<string | null>(null);
   if (!lib || !data?.ex) return null;
-  const { ex, history, unit, events, bodyweight } = data;
+  const { ex, history, unit, events, bodyweight, settings } = data;
   const bw = lib.equipment === 'bodyweight';
 
   const save = (patch: Partial<Pick<typeof ex, 'repMin' | 'repMax' | 'increment' | 'restSec'>>) =>
@@ -56,7 +56,7 @@ export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: 
         )}
       </div>
 
-      <StrengthPanel history={history} lib={lib} ex={ex} unit={unit} bodyweight={bodyweight} />
+      <StrengthPanel history={history} lib={lib} ex={ex} settings={settings} bodyweight={bodyweight} />
       <ProgressTimeline events={events} history={history} lib={lib} unit={unit} />
 
       <section className="card stack">

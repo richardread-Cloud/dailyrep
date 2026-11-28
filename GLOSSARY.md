@@ -102,6 +102,10 @@ _Avoid_: Report, analysis, summary
 A weigh-in the Lifter logs now and then (the one entered at onboarding is the first). The latest is used to show barbell lifts' Estimated 1RM as a multiple of bodyweight; older ones give the starting multiple.
 _Avoid_: Weight (ambiguous with load), body mass
 
+**Strength Level**:
+Where a squat, bench press, deadlift or overhead press Estimated 1RM sits among five stages of training (Physically active, Beginner, Intermediate, Advanced, Elite) for the Lifter's sex, age group and Bodyweight. DailyRep's own bands: round multiples of bodyweight for a reference lifter, scaled by bodyweight^(2/3) and an age factor; not copied from any published table. Hidden unless the Lifter gives sex and age group.
+_Avoid_: Rank, percentile, grade
+
 **Needs Attention**:
 An Exercise one Session away from a Deload (two Sessions without progress), Deloaded in the last four weeks, or a Reps-only Exercise that has stopped gaining reps; listed on the Strength tab with what happens next.
 _Avoid_: Warning, alert

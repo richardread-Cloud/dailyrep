@@ -60,6 +60,7 @@ export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
     bodyweights: await bodyweights(),
     reviews: await listReviews(),
     unit: (await getSettings()).unit,
+    settings: await getSettings(),
     workload: await workloadData(),
   }), []);
   if (!data) return null;
@@ -102,7 +103,7 @@ export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
       ) : (
         <>
           <ReviewBanner reviews={data.reviews} go={go} />
-          <BodyweightCard log={data.bodyweights} histories={data.histories} unit={data.unit} />
+          <BodyweightCard log={data.bodyweights} histories={data.histories} settings={data.settings} go={go} />
           <NeedsAttention items={attention} unit={data.unit} go={go} />
           {recordCount > 0 && (
             <section className="records-banner">

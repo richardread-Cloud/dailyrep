@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Go } from '../App';
 import { cleanKey, getClaudeKey, keyProblem, setClaudeKey } from '../data/coachKey';
 import { eraseAll, exportAll, getSettings, importAll, trainingReport, updateSettings } from '../data/repo';
+import { AGE_BANDS, type AgeBand } from '../domain/levels';
 
 // Embedded test pages (inside another page's frame) can't start downloads, so only offer a file when running on its own.
 const canDownload = (() => { try { return window.self === window.top; } catch { return false; } })();
@@ -100,6 +101,23 @@ export function SettingsScreen({ go }: { go: Go }) {
         </div>
         {report !== null && <textarea rows={8} readOnly value={report} aria-label="Training log" onFocus={(e) => e.target.select()} />}
         {reportMsg && <p className="small" role="status">{reportMsg}</p>}
+      </section>
+
+      <section className="card stack">
+        <h2 className="subtitle">About you</h2>
+        <p className="small muted">Optional. Used only to show how your lifts compare with typical strength levels for your sex, age and bodyweight. It stays on this phone.</p>
+        <div className="seg" role="radiogroup" aria-label="Sex">
+          {([['male', 'Man'], ['female', 'Woman'], [null, 'Prefer not to say']] as const).map(([v, label]) => (
+            <button key={label} role="radio" aria-checked={(settings.sex ?? null) === v} className={(settings.sex ?? null) === v ? 'on' : ''} onClick={() => updateSettings({ sex: v })}>{label}</button>
+          ))}
+        </div>
+        <label className="field">
+          <span>Age group</span>
+          <select value={settings.ageBand ?? ''} onChange={(e) => updateSettings({ ageBand: (e.target.value || null) as AgeBand | null })}>
+            <option value="">Prefer not to say</option>
+            {AGE_BANDS.map((a) => <option key={a} value={a}>{a === '80+' ? '80 or over' : a.replace('-', '–')}</option>)}
+          </select>
+        </label>
       </section>
 
       <CoachSettings />

@@ -1,4 +1,5 @@
-import type { ExerciseState } from '../data/db';
+import type { ExerciseState, Settings } from '../data/db';
+import { LevelChip, levelFor, LevelLadder } from './Levels';
 import type { HistoryPoint } from '../data/repo';
 import { estimate1RM } from '../domain/progression';
 import {
@@ -13,7 +14,8 @@ const day = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'num
 const big = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 /** An Exercise's strength at a glance: where it is now, how it got there, its records and what it could lift for each rep count. */
-export function StrengthPanel({ history, lib, ex, unit, bodyweight }: { history: HistoryPoint[]; lib: LibraryExercise; ex: ExerciseState; unit: Unit; bodyweight: number | null }) {
+export function StrengthPanel({ history, lib, ex, settings, bodyweight }: { history: HistoryPoint[]; lib: LibraryExercise; ex: ExerciseState; settings: Settings; bodyweight: number | null }) {
+  const unit = settings.unit;
   const measure = measureFor(lib.equipment);
   const now = currentStrength(history, measure);
   if (!now) return null;
@@ -26,6 +28,7 @@ export function StrengthPanel({ history, lib, ex, unit, bodyweight }: { history:
   const records = personalRecords(history, measure);
   const first = history[0];
   const inRange = (r: number) => r >= ex.repMin && r <= ex.repMax;
+  const level = measure === 'e1rm' ? levelFor(lib.id, now.now, settings, bodyweight) : null;
 
   const trend = history.length < 2
     ? <span className="trend">First session: this is your baseline</span>
@@ -43,9 +46,12 @@ export function StrengthPanel({ history, lib, ex, unit, bodyweight }: { history:
         <span className="row" style={{ gap: 8 }}>
           {trend}
           {measure === 'e1rm' && lib.equipment === 'barbell' && bodyweight ? <span className="trend">{timesBodyweight(now.now, bodyweight).toFixed(2)}× bodyweight</span> : null}
+          {level && <LevelChip level={level.placement.level} />}
         </span>
         <span className="small muted">From your best recent set: {setText(bestSet)} on {day(now.from.date)}</span>
       </section>
+
+      {level && <LevelLadder info={level} e1rm={now.now} unit={unit} increment={ex.increment} />}
 
       {history.length >= 2 && (
         <section className="card stack">
