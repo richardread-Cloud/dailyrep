@@ -140,6 +140,30 @@ export interface Bodyweight {
   weight: number;
 }
 
+/** One change Claude suggests in a Review, answered by the Lifter one at a time. */
+export type ReviewChange =
+  | ({ type: 'target' } & CoachSuggestion)
+  | { type: 'add'; templateId: string; exerciseId: string; sets: number; reason: string; status: CoachSuggestion['status'] }
+  | { type: 'swap'; templateId: string; from: string; to: string; reason: string; status: CoachSuggestion['status'] };
+
+/** Claude's review of a month (or the last four weeks) of training. */
+export interface Review {
+  id: string;
+  /** "2026-11" for a calendar month; "recent-<timestamp>" for an on-demand last-4-weeks review. */
+  period: string;
+  label: string;
+  from: number;
+  to: number;
+  createdAt: number;
+  model: string;
+  headline: string;
+  /** Markdown: What went well, Watch out for, Plan. */
+  text: string;
+  stats: { sessions: number; goal: number; records: number; volumeChangePct: number | null };
+  changes: ReviewChange[];
+  seen: boolean;
+}
+
 export class DailyRepDB extends Dexie {
   settings!: Table<Settings, string>;
   exercises!: Table<ExerciseState, string>;
@@ -148,6 +172,7 @@ export class DailyRepDB extends Dexie {
   sets!: Table<LoggedSet, string>;
   customExercises!: Table<CustomExercise, string>;
   bodyweights!: Table<Bodyweight, string>;
+  reviews!: Table<Review, string>;
 
   constructor(name = 'dailyrep') {
     super(name);
@@ -160,6 +185,7 @@ export class DailyRepDB extends Dexie {
     });
     this.version(2).stores({ customExercises: 'id' });
     this.version(3).stores({ bodyweights: 'id, at' });
+    this.version(4).stores({ reviews: 'id, period, createdAt' });
   }
 }
 

@@ -94,6 +94,10 @@ _Avoid_: Max, PR, e1RM
 An Exercise's all-time best: Estimated 1RM, heaviest Set, most reps in a Set, or most volume in a Session. A Session sets one only by beating every earlier Session of that Exercise, so a Baseline never does, and more reps at the same weight counts as a reps record, not a heavier Set.
 _Avoid_: PB, best, max
 
+**Review**:
+Claude's written look back over a month (written automatically the first time Progress is opened after a month with training ends) or the last four weeks (on request), with up to five suggested changes: a new Target and Rep Range, an Exercise added to a Template, or a Swap within a Template. Each change is offered on its own and made only if the Lifter accepts it, and never if things have changed since the Review.
+_Avoid_: Report, analysis, summary
+
 **Bodyweight**:
 A weigh-in the Lifter logs now and then (the one entered at onboarding is the first). The latest is used to show barbell lifts' Estimated 1RM as a multiple of bodyweight; older ones give the starting multiple.
 _Avoid_: Weight (ambiguous with load), body mass

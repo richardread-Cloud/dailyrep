@@ -370,3 +370,11 @@ ol.live li.on::marker { color: var(--accent-text); font-weight: 700; }
 .tl-body { display: grid; padding-bottom: 10px; }
 .tl-title { font-weight: 600; font-size: 15px; }
 .tl-title.bad { color: var(--bad); }
+
+/* Monthly reviews */
+.review-banner { background: var(--soft); border-radius: 18px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; }
+.review-banner.stacked { display: grid; gap: 10px; }
+.review-icon { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; flex: none; }
+.review-icon svg { fill: none; stroke: var(--accent-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn-dark { background: var(--ink); color: var(--bg); border-radius: 12px; padding: 0 16px; min-height: 44px; font-weight: 600; }
+.tag-new { font-size: 12px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-radius: 6px; padding: 2px 6px; }

@@ -3,7 +3,7 @@ import { db } from './db';
 import {
   acceptStarterProgram, activeSession, addToTemplate, archiveExercise, createCustomExercise, cycle, deleteSet, ensureExercises, exerciseHistory,
   exercisesWithoutTarget, exportAll, finishSession, getSettings, importAll, lastSessionSets, logSet, removeEmptySessions, resolveUnplanned, saveTemplate,
-  answerSuggestion, recoveryAdvice, saveSessionFeedback, sessionReviewPrompt, sessionSets, setTarget, shortSessions, startSession, swapSlot, trainingReport, unplannedExercises, unusedExercises, updateCustomExercise,
+  answerReviewChange, answerSuggestion, checkReviewChanges, monthNeedsReview, recoveryAdvice, reviewPrompt, saveReview, saveSessionFeedback, sessionReviewPrompt, sessionSets, setTarget, shortSessions, startSession, swapSlot, trainingReport, unplannedExercises, unusedExercises, updateCustomExercise,
   updateExerciseSettings, updateSet,
 } from './repo';
 import { libraryExercise, registerCustomExercises } from '../lib/library';
@@ -465,5 +465,71 @@ describe('coach suggestions', () => {
     await setTarget('back-squat', 70);
     expect(await answerSuggestion(sid, 'back-squat', true)).toBe('stale');
     expect((await db.exercises.get('back-squat'))?.targetWeight).toBe(70);
+  });
+});
+
+describe('monthly reviews', () => {
+  async function trained() {
+    await acceptStarterProgram();
+    const [a, b] = await cycle();
+    await setTarget('back-squat', 80);
+    const sid = await start(a.id);
+    for (const reps of [8, 8, 8]) await logSet(sid, 'back-squat', 80, reps, 2);
+    await finishSession(sid);
+    return { a, b, sid };
+  }
+  const period = () => ({ key: '2026-11', label: 'November 2026', from: Date.now() - 30 * 86_400_000, to: Date.now() + 60_000 });
+
+  it('keeps only changes the app can make', async () => {
+    const { a, b } = await trained();
+    const inA = a.slots[0].exerciseId;
+    const changes = await checkReviewChanges({
+      targets: [{ exerciseId: 'back-squat', weight: 77.6, repMin: 5, repMax: 8, reason: 'Heavier, fewer.' }, { exerciseId: 'not-real', weight: 10, repMin: 5, repMax: 8, reason: '' }],
+      additions: [{ templateId: b.id, exerciseId: 'face-pull', sets: 9, reason: 'Shoulders.' }, { templateId: a.id, exerciseId: inA, sets: 3, reason: 'Already there.' }, { templateId: 'nope', exerciseId: 'face-pull', sets: 3, reason: '' }],
+      swaps: [{ templateId: a.id, from: inA, to: 'goblet-squat', reason: 'Easier to load.' }, { templateId: a.id, from: 'face-pull', to: 'goblet-squat', reason: 'Not in A.' }],
+    });
+    expect(changes.map((c) => c.type)).toEqual(['target', 'add', 'swap']);
+    expect(changes[0]).toMatchObject({ weight: 77.5, repMin: 5, repMax: 8 });
+    expect(changes[1]).toMatchObject({ exerciseId: 'face-pull', sets: 6 });
+  });
+
+  it('applies accepted program changes, and marks them stale once overtaken', async () => {
+    const { a, b } = await trained();
+    const inA = a.slots[0].exerciseId;
+    const id = await saveReview(period(), { headline: 'Good month.', text: '## What went well', model: 'm' }, {
+      targets: [], additions: [{ templateId: b.id, exerciseId: 'face-pull', sets: 3, reason: '' }], swaps: [{ templateId: a.id, from: inA, to: 'goblet-squat', reason: '' }],
+    });
+    const r = (await db.reviews.get(id))!;
+    expect(r.stats.sessions).toBe(1);
+    expect(await answerReviewChange(id, 0, true)).toBe('accepted');
+    expect((await db.templates.get(b.id))!.slots.at(-1)).toEqual({ exerciseId: 'face-pull', sets: 3 });
+    await saveTemplate({ ...(await db.templates.get(a.id))!, slots: (await db.templates.get(a.id))!.slots.filter((s) => s.exerciseId !== inA) });
+    expect(await answerReviewChange(id, 1, true)).toBe('stale');
+    expect((await db.reviews.get(id))!.changes.map((c) => c.status)).toEqual(['accepted', 'stale']);
+  });
+
+  it('a month with sessions and no review needs one; once written it does not', async () => {
+    await trained();
+    expect(await monthNeedsReview(period())).toBe(true);
+    await saveReview(period(), { headline: 'x', text: 'y', model: 'm' }, { targets: [], additions: [], swaps: [] });
+    expect(await monthNeedsReview(period())).toBe(false);
+    expect(await monthNeedsReview({ ...period(), key: '2020-01', from: 0, to: 1 })).toBe(false);
+  });
+});
+
+describe('review prompt', () => {
+  it('gives Claude the period, the workouts and the exercises it may name, with ids', async () => {
+    await acceptStarterProgram();
+    const [a] = await cycle();
+    await setTarget('back-squat', 80);
+    const sid = await start(a.id);
+    for (const reps of [8, 8, 8]) await logSet(sid, 'back-squat', 80, reps, 2);
+    await finishSession(sid);
+    const text = await reviewPrompt({ key: '2026-11', label: 'November 2026', from: Date.now() - 30 * 86_400_000, to: Date.now() + 60_000 });
+    expect(text).toContain('Please review my training in November 2026 and plan');
+    expect(text).toContain('- Sessions: 1 (weekly goal 3');
+    expect(text).toContain(`Full Body A (templateId: ${a.id}): back-squat (Back Squat) `);
+    expect(text).toContain('- back-squat (Back Squat): 82.5 kg, 5–8 reps');
+    expect(text).toContain('- face-pull: Face Pull, Shoulders, cable');
   });
 });

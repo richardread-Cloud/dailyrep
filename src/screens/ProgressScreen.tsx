@@ -1,9 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Go } from '../App';
 import { db } from '../data/db';
+import { ReviewBanner, ReviewList } from '../components/ReviewCards';
 import { BodyweightCard, NeedsAttention } from '../components/StrengthCards';
-import { allExerciseHistories, bodyweights, getSettings, progressionEvents, workloadData, type HistoryPoint } from '../data/repo';
+import { maybeWriteLastMonth } from '../data/reviewJob';
+import { allExerciseHistories, bodyweights, getSettings, listReviews, progressionEvents, workloadData, type HistoryPoint } from '../data/repo';
 import { needsAttention } from '../domain/attention';
 import { ConsistencyTab, WorkloadTab } from './ProgressWorkload';
 import { measureFor, recordsSet, topWeight, valueOf, type RecordKind } from '../domain/strength';
@@ -50,11 +52,13 @@ function row(id: string, history: HistoryPoint[], stall: number, view: View, uni
 /** Progress in three tabs: each Exercise's strength trend, weekly workload, and how consistently the Lifter trains. */
 export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
   const [view, setView] = useState<View>('e1rm');
+  useEffect(() => { void maybeWriteLastMonth(); }, []);
   const data = useLiveQuery(async () => ({
     histories: await allExerciseHistories(),
     states: new Map((await db.exercises.toArray()).map((e) => [e.id, e])),
     events: await progressionEvents(),
     bodyweights: await bodyweights(),
+    reviews: await listReviews(),
     unit: (await getSettings()).unit,
     workload: await workloadData(),
   }), []);
@@ -97,6 +101,7 @@ export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
         <div className="empty card"><p>Finish your first session to see your progress here.</p></div>
       ) : (
         <>
+          <ReviewBanner reviews={data.reviews} go={go} />
           <BodyweightCard log={data.bodyweights} histories={data.histories} unit={data.unit} />
           <NeedsAttention items={attention} unit={data.unit} go={go} />
           {recordCount > 0 && (
@@ -144,6 +149,7 @@ export function ProgressScreen({ go, tab }: { go: Go; tab: ProgressTab }) {
             })}
           </div>
           <p className="small muted">"Now" is the best of your last three sessions; change is since each exercise's first. Bodyweight exercises show your best reps in a set.</p>
+          <ReviewList reviews={data.reviews} go={go} />
         </>
       )}
     </main>

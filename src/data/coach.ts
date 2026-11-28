@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { getClaudeKey } from './coachKey';
-import { saveSessionFeedback, sessionReviewPrompt, type RawSuggestion } from './repo';
+import type { Period } from '../domain/review';
+import { reviewPrompt, saveReview, saveSessionFeedback, sessionReviewPrompt, type RawReviewChanges, type RawSuggestion } from './repo';
 
 // The Coach: after a Session is finished, its log is sent to Claude for a review with next-session weight and rep targets.
 // DailyRep has no server yet, so the Lifter's own Anthropic API key is kept on this phone (coachKey.ts)
@@ -170,4 +171,113 @@ export function reviewSession(sessionId: string, onText: (text: string) => void)
 /** Stop sending stream updates to a screen that has closed; the request itself carries on and saves its result. */
 export function stopListening(sessionId: string, onText: (text: string) => void): void {
   listeners.get(sessionId)?.delete(onText);
+}
+
+// ---------- monthly review ----------
+
+const REVIEW_SYSTEM = `You are an experienced strength coach writing your client's monthly progress review in their training app, DailyRep.
+They read it on their phone, so be specific, warm and direct, and keep it to a two-minute read. Use their numbers; never invent any.
+
+The log covers all their training; the review is about the period named at the end, judged against what came before it.
+The app already runs double progression on every exercise and adjusts weights after each session, so don't restate routine weight steps.
+Look for the patterns a session-by-session view misses: trends in estimated 1RM, stalls and deloads, muscle groups under or over their weekly target, consistency against their weekly goal, and whether the program still fits.
+
+First write the review in Markdown using exactly these sections:
+
+## What went well
+Two or three bullets, each naming an exercise or habit with the numbers behind it.
+
+## Watch out for
+One to three bullets on what needs attention. Leave the section out if nothing does.
+
+## Plan for <the period named in the request>
+Two or three sentences on the focus ahead. The specific changes go in the tool call, not here.
+
+Don't add a greeting, sign-off or title, and don't give medical advice beyond suggesting they check with a professional if something sounds like pain rather than effort.
+
+Then call record_review once:
+- headline: one sentence summing up the period with its most telling numbers, e.g. "A strong month: 11 sessions, 7 records, and your squat is up 8%."
+- targets: weight and rep-range changes for exercises that need more than the app's routine progression (a stalled lift reset to a new range, a lift that is ready for a bigger jump). Use exerciseIds from the log, the client's unit, and multiples of each exercise's increment.
+- additions: exercises to add to a workout, by templateId and exerciseId from the lists given, with a number of sets. Only to fix a real gap, such as a muscle group well under target.
+- swaps: an exercise to replace in a workout, by templateId, from (an exerciseId in that workout) and to (an exerciseId from the list), when it has stalled for a long time or doesn't suit them.
+- Each change has a reason: one short sentence the client sees beside it.
+Suggest at most four changes in all, only ones you're confident in. Empty lists are fine when the program is working.`;
+
+const REVIEW_TOOL = {
+  name: 'record_review',
+  description: 'Record the review headline and the specific changes to offer the client, each of which they accept or decline.',
+  strict: true,
+  eager_input_streaming: true,
+  input_schema: {
+    type: 'object' as const,
+    additionalProperties: false,
+    required: ['headline', 'targets', 'additions', 'swaps'],
+    properties: {
+      headline: { type: 'string', description: 'One sentence summing up the period.' },
+      targets: TARGETS_TOOL.input_schema.properties.targets,
+      additions: {
+        type: 'array',
+        items: {
+          type: 'object', additionalProperties: false, required: ['templateId', 'exerciseId', 'sets', 'reason'],
+          properties: {
+            templateId: { type: 'string' }, exerciseId: { type: 'string' },
+            sets: { type: 'integer', description: 'Working sets, usually 2 to 4.' }, reason: { type: 'string' },
+          },
+        },
+      },
+      swaps: {
+        type: 'array',
+        items: {
+          type: 'object', additionalProperties: false, required: ['templateId', 'from', 'to', 'reason'],
+          properties: { templateId: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, reason: { type: 'string' } },
+        },
+      },
+    },
+  },
+};
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+/** Eager input streaming skips the API's validation, so anything malformed is dropped here. */
+function parseReview(input: unknown): { headline: string } & RawReviewChanges {
+  const o = (input ?? {}) as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
+  return {
+    headline: str(o.headline),
+    targets: parseTargets({ targets: o.targets }),
+    additions: list(o.additions).flatMap((a) => (str(a?.templateId) && str(a.exerciseId)
+      ? [{ templateId: str(a.templateId), exerciseId: str(a.exerciseId), sets: typeof a.sets === 'number' ? a.sets : 3, reason: str(a.reason) }] : [])),
+    swaps: list(o.swaps).flatMap((x) => (str(x?.templateId) && str(x.from) && str(x.to)
+      ? [{ templateId: str(x.templateId), from: str(x.from), to: str(x.to), reason: str(x.reason) }] : [])),
+  };
+}
+
+/** Ask Claude to review a period of training; the Review is saved with its suggested changes. Resolves to its id. */
+export async function generateReview(p: Period): Promise<string> {
+  const apiKey = getClaudeKey();
+  if (!apiKey) throw new Error('Add your Claude API key in Settings to get a monthly review.');
+  const api = client(apiKey);
+  try {
+    const prompt = await reviewPrompt(p);
+    const send = (withFallback: boolean) => api.beta.messages.stream({
+      model: COACH_MODEL,
+      max_tokens: 16000,
+      ...(withFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+      output_config: { effort: 'medium' },
+      system: REVIEW_SYSTEM,
+      tools: [REVIEW_TOOL],
+      tool_choice: { type: 'auto' },
+      messages: [{ role: 'user', content: prompt }],
+    }).finalMessage();
+    const msg = await send(true).catch((e: unknown) => { if (fallbackUnavailable(e)) return send(false); throw e; });
+    if (msg.stop_reason === 'refusal') throw new Error("Claude couldn't write this review. Try again later.");
+    const text = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').trim();
+    if (!text) throw new Error('Claude sent back an empty review. Try again.');
+    // A reply cut off at max_tokens may carry a half-written tool call, so its changes aren't trusted.
+    const call = msg.stop_reason === 'max_tokens' ? undefined : msg.content.find((b) => b.type === 'tool_use' && b.name === REVIEW_TOOL.name);
+    const parsed = parseReview(call && call.type === 'tool_use' ? call.input : {});
+    const headline = parsed.headline || text.split('\n').find((l) => l.trim() && !l.startsWith('#'))?.replace(/^[-*]\s*/, '') || `Your review of ${p.label}`;
+    return await saveReview(p, { headline, text, model: msg.model }, parsed);
+  } catch (e) {
+    throw new Error(friendly(e));
+  }
 }

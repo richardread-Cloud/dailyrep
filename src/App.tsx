@@ -9,6 +9,7 @@ import { Home } from './screens/Home';
 import { Onboarding } from './screens/Onboarding';
 import { ProgramScreen } from './screens/ProgramScreen';
 import { ProgressScreen, type ProgressTab } from './screens/ProgressScreen';
+import { ReviewScreen } from './screens/ReviewScreen';
 import { SessionScreen } from './screens/SessionScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { SummaryScreen } from './screens/SummaryScreen';
@@ -23,7 +24,8 @@ export type Route =
   | { name: 'progress'; tab?: ProgressTab }
   | { name: 'history' }
   | { name: 'exercise'; id: string; from: Route }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  | { name: 'review'; id: string };
 
 export type Go = (r: Route) => void;
 
@@ -63,5 +65,6 @@ export function App() {
     case 'history': return <HistoryScreen go={go} />;
     case 'exercise': return <ExerciseScreen key={route.id} id={route.id} back={route.from} go={go} />;
     case 'settings': return <SettingsScreen go={go} />;
+    case 'review': return <ReviewScreen id={route.id} go={go} />;
   }
 }

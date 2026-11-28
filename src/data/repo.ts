@@ -1,11 +1,13 @@
 import { evaluate, roundTo, withRepRange, withTarget, type ProgressState } from '../domain/progression';
 import { recoveryCheck, type PastSession, type RecoveryWarning, type Worked } from '../domain/recovery';
+import { planFor, type Period } from '../domain/review';
 import { STARTER_PROGRAMS, starterProgram, startingWeight } from '../domain/starterProgram';
+import { measureFor, recordsSet } from '../domain/strength';
 import { defaultGroupTarget, defaultWeeklyGoal } from '../domain/workload';
 import { barWeight, defaultIncrement, fmtNum, fmtWeight, type Unit } from '../domain/units';
-import { customExercise, libraryExercise, mainMuscle, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
+import { customExercise, LIBRARY, libraryExercise, mainMuscle, registerCustomExercise, type CustomDef, type LibraryExercise } from '../lib/library';
 import {
-  db, type Bodyweight, type CoachSuggestion, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionFeedback, type SessionUi,
+  db, type Bodyweight, type CoachSuggestion, type Review, type ReviewChange, type CustomExercise, type ExerciseResult, type ExerciseState, type LoggedSet, type Session, type SessionFeedback, type SessionUi,
   type Settings,
   type Slot, type Template,
 } from './db';
@@ -614,10 +616,14 @@ const sameTarget = (a: { weight: number | null; repMin: number; repMax: number }
  * A suggestion matching the current Target and Rep Range is "agreed"; anything else waits for the Lifter.
  */
 export async function checkSuggestions(sessionId: string, raw: RawSuggestion[]): Promise<CoachSuggestion[]> {
-  const performed = new Set((await sessionSets(sessionId)).map((x) => x.exerciseId));
+  return checkTargets(raw, new Set((await sessionSets(sessionId)).map((x) => x.exerciseId)));
+}
+
+/** The shared checks behind checkSuggestions, for any set of Exercises the suggestions may cover. */
+async function checkTargets(raw: RawSuggestion[], allowed: Set<string>): Promise<CoachSuggestion[]> {
   const out: CoachSuggestion[] = [];
   for (const r of raw) {
-    if (!performed.has(r.exerciseId) || out.some((x) => x.exerciseId === r.exerciseId)) continue;
+    if (!allowed.has(r.exerciseId) || out.some((x) => x.exerciseId === r.exerciseId)) continue;
     const st = await db.exercises.get(r.exerciseId);
     const lib = await findExercise(r.exerciseId);
     if (!st || !lib || !Number.isFinite(r.weight) || !Number.isFinite(r.repMin) || !Number.isFinite(r.repMax)) continue;
@@ -642,6 +648,17 @@ export async function saveSessionFeedback(sessionId: string, feedback: Omit<Sess
  * Exercise's Target or Rep Range has changed since the suggestion arrived (trained again, or edited by hand): then nothing
  * is applied and the suggestion is marked "stale".
  */
+/** Set a suggested Target and Rep Range, unless the Exercise has changed since the suggestion was made. */
+async function applyTarget(sug: CoachSuggestion): Promise<CoachSuggestion['status']> {
+  const st = await db.exercises.get(sug.exerciseId);
+  if (!st || !sameTarget({ weight: st.targetWeight, repMin: st.repMin, repMax: st.repMax }, sug.was)) return 'stale';
+  if (sug.repMin !== st.repMin || sug.repMax !== st.repMax) {
+    await updateExerciseSettings(sug.exerciseId, { repMin: sug.repMin, repMax: sug.repMax, increment: st.increment, restSec: st.restSec });
+  }
+  if (sug.weight !== st.targetWeight) await setTarget(sug.exerciseId, sug.weight);
+  return 'accepted';
+}
+
 export async function answerSuggestion(sessionId: string, exerciseId: string, accept: boolean): Promise<CoachSuggestion['status']> {
   return db.transaction('rw', [db.sessions, db.exercises], async () => {
     const s = await db.sessions.get(sessionId);
@@ -650,18 +667,7 @@ export async function answerSuggestion(sessionId: string, exerciseId: string, ac
     if (!s?.feedback || !list || i < 0) throw new Error('That suggestion no longer exists.');
     const sug = list[i];
     if (sug.status !== 'pending') return sug.status;
-    let status: CoachSuggestion['status'] = 'kept';
-    if (accept) {
-      const st = await db.exercises.get(exerciseId);
-      if (!st || !sameTarget({ weight: st.targetWeight, repMin: st.repMin, repMax: st.repMax }, sug.was)) status = 'stale';
-      else {
-        if (sug.repMin !== st.repMin || sug.repMax !== st.repMax) {
-          await updateExerciseSettings(exerciseId, { repMin: sug.repMin, repMax: sug.repMax, increment: st.increment, restSec: st.restSec });
-        }
-        if (sug.weight !== st.targetWeight) await setTarget(exerciseId, sug.weight);
-        status = 'accepted';
-      }
-    }
+    const status = accept ? await applyTarget(sug) : 'kept';
     const suggestions = list.map((x, j) => (j === i ? { ...x, status } : x));
     await db.sessions.update(sessionId, { feedback: { ...s.feedback, suggestions } });
     return status;
@@ -683,15 +689,17 @@ export interface Backup {
   customExercises?: CustomExercise[];
   /** Absent in backups made before the bodyweight log existed. */
   bodyweights?: Bodyweight[];
+  /** Absent in backups made before monthly reviews existed. */
+  reviews?: Review[];
 }
 
-const allTables = () => [db.settings, db.exercises, db.templates, db.sessions, db.sets, db.customExercises, db.bodyweights];
+const allTables = () => [db.settings, db.exercises, db.templates, db.sessions, db.sets, db.customExercises, db.bodyweights, db.reviews];
 
 export async function exportAll(): Promise<Backup> {
   return {
     app: 'DailyRep', version: 1, exportedAt: new Date().toISOString(),
     settings: await db.settings.toArray(), exercises: await db.exercises.toArray(), templates: await db.templates.toArray(),
-    sessions: await db.sessions.toArray(), sets: await db.sets.toArray(), customExercises: await db.customExercises.toArray(), bodyweights: await db.bodyweights.toArray(),
+    sessions: await db.sessions.toArray(), sets: await db.sets.toArray(), customExercises: await db.customExercises.toArray(), bodyweights: await db.bodyweights.toArray(), reviews: await db.reviews.toArray(),
   };
 }
 
@@ -707,6 +715,7 @@ export async function importAll(text: string): Promise<void> {
     await db.sets.bulkPut(b.sets);
     await db.customExercises.bulkPut(b.customExercises ?? []);
     await db.bodyweights.bulkPut(b.bodyweights ?? []);
+    await db.reviews.bulkPut(b.reviews ?? []);
   });
 }
 
@@ -761,4 +770,148 @@ export async function progressionEvents(): Promise<Map<string, ProgressionEvent[
   const out = new Map<string, ProgressionEvent[]>();
   for (const s of sessions) for (const r of s.results ?? []) out.set(r.exerciseId, [...(out.get(r.exerciseId) ?? []), { ...r, sessionId: s.id, date: s.startedAt }]);
   return out;
+}
+
+// ---------- monthly reviews (Claude's progress review, offered on the Progress screen) ----------
+
+export interface RawReviewChanges {
+  targets: RawSuggestion[];
+  additions: { templateId: string; exerciseId: string; sets: number; reason: string }[];
+  swaps: { templateId: string; from: string; to: string; reason: string }[];
+}
+
+const GROUPS_ORDER = ['Legs', 'Chest', 'Shoulders', 'Back', 'Arms', 'Core'];
+const MAX_REVIEW_CHANGES = 5;
+const WEEK_MS = 7 * 86_400_000;
+
+/** The numbers shown on a Review's headline card: Sessions against the Weekly Goal, records set, and volume against the period before. */
+export async function reviewStats(p: Period): Promise<Review['stats']> {
+  const w = await workloadData();
+  const len = p.to - p.from;
+  const ids = (from: number, to: number) => new Set(w.sessions.filter((s) => s.startedAt >= from && s.startedAt < to).map((s) => s.id));
+  const inP = ids(p.from, p.to), before = ids(p.from - len, p.from);
+  const vol = (set: Set<string>) => w.sets.filter((x) => set.has(x.sessionId)).reduce((a, x) => a + x.weight * x.reps, 0);
+  let records = 0;
+  for (const [id, h] of await allExerciseHistories()) {
+    const recs = recordsSet(h, measureFor(libraryExercise(id)?.equipment ?? 'barbell'));
+    h.forEach((pt, i) => { if (inP.has(pt.sessionId)) records += recs[i].length; });
+  }
+  const prev = vol(before);
+  return {
+    sessions: inP.size,
+    goal: Math.round(w.weeklyGoal * (len / WEEK_MS)),
+    records,
+    volumeChangePct: prev > 0 ? Math.round(((vol(inP) - prev) / prev) * 100) : null,
+  };
+}
+
+/** The training log, plus the period in numbers and everything Claude may name in a suggested change, with ids. */
+export async function reviewPrompt(p: Period): Promise<string> {
+  const log = await trainingReport(`Please review my training in ${p.label} and plan ${planFor(p)}.`);
+  const stats = await reviewStats(p);
+  const w = await workloadData();
+  const inP = new Set(w.sessions.filter((s) => s.startedAt >= p.from && s.startedAt < p.to).map((s) => s.id));
+  const groupSets: Record<string, number> = {};
+  for (const x of w.sets) {
+    if (!inP.has(x.sessionId)) continue;
+    const g = libraryExercise(x.exerciseId)?.group ?? 'Other';
+    groupSets[g] = (groupSets[g] ?? 0) + 1;
+  }
+  const weeks = (p.to - p.from) / WEEK_MS;
+  const vs = stats.volumeChangePct === null ? 'no earlier data' : `${stats.volumeChangePct > 0 ? '+' : ''}${stats.volumeChangePct}%`;
+  const perGroup = GROUPS_ORDER.map((g) => `${g} ${fmtNum(Math.round(((groupSets[g] ?? 0) / weeks) * 10) / 10)}`).join(', ');
+  const out = [
+    '', `## The period to review: ${p.label} (${day(p.from)} to ${day(p.to - 1)})`, '',
+    `- Sessions: ${stats.sessions} (weekly goal ${w.weeklyGoal}, so about ${stats.goal} planned)`,
+    `- Personal records set: ${stats.records}`,
+    `- Volume vs the ${Math.round(weeks)} weeks before: ${vs}`,
+    `- Working sets per muscle group per week (target ${w.groupTarget[0]}–${w.groupTarget[1]}): ${perGroup}`,
+    '', '## Workouts (templateId and exerciseIds, for suggested program changes)', '',
+  ];
+  for (const t of await cycle()) {
+    const slots = await Promise.all(t.slots.map(async (s) => `${s.exerciseId} (${(await findExercise(s.exerciseId))?.name ?? s.exerciseId}) ${s.sets} sets`));
+    out.push(`- ${t.name} (templateId: ${t.id}): ${slots.join('; ') || 'empty'}`);
+  }
+  out.push('', '## Current settings per exercise (exerciseId: target, rep range, increment)', '');
+  for (const st of await db.exercises.toArray()) {
+    if (st.archived) continue;
+    const e = await findExercise(st.id);
+    const target = e?.repsOnly ? 'reps only' : st.targetWeight === null ? 'no target yet' : `${fmtNum(st.targetWeight)} ${w.unit}`;
+    out.push(`- ${st.id} (${e?.name ?? st.id}): ${target}, ${st.repMin}–${st.repMax} reps, increment ${fmtNum(st.increment)} ${w.unit}`);
+  }
+  out.push('', '## Exercises that can be added or swapped in (exerciseId: name, group, equipment)', '');
+  const customs = (await db.customExercises.toArray()).map(customExercise);
+  for (const e of [...LIBRARY, ...customs]) out.push(`- ${e.id}: ${e.name}, ${e.group}, ${e.equipment}${e.repsOnly ? ', reps only' : ''}`);
+  return log + out.join('\n') + '\n';
+}
+
+/** Keep only changes the app can carry out: real Exercises and Templates, nothing already true, at most five in all. */
+export async function checkReviewChanges(raw: RawReviewChanges): Promise<ReviewChange[]> {
+  const out: ReviewChange[] = [];
+  const known = new Set((await db.exercises.toArray()).filter((e) => !e.archived).map((e) => e.id));
+  for (const t of await checkTargets(raw.targets ?? [], known)) if (t.status === 'pending') out.push({ type: 'target', ...t });
+  const templates = new Map((await db.templates.toArray()).map((t) => [t.id, t]));
+  for (const a of raw.additions ?? []) {
+    const t = templates.get(a.templateId);
+    if (!t || !(await findExercise(a.exerciseId)) || t.slots.some((s) => s.exerciseId === a.exerciseId)) continue;
+    if (out.some((c) => c.type === 'add' && c.templateId === a.templateId && c.exerciseId === a.exerciseId)) continue;
+    out.push({ type: 'add', templateId: a.templateId, exerciseId: a.exerciseId, sets: Math.min(6, Math.max(1, Math.round(a.sets) || 3)), reason: a.reason.trim(), status: 'pending' });
+  }
+  for (const x of raw.swaps ?? []) {
+    const t = templates.get(x.templateId);
+    if (!t || x.from === x.to || !t.slots.some((s) => s.exerciseId === x.from) || t.slots.some((s) => s.exerciseId === x.to) || !(await findExercise(x.to))) continue;
+    out.push({ type: 'swap', templateId: x.templateId, from: x.from, to: x.to, reason: x.reason.trim(), status: 'pending' });
+  }
+  return out.slice(0, MAX_REVIEW_CHANGES);
+}
+
+export async function saveReview(p: Period, r: { headline: string; text: string; model: string }, raw: RawReviewChanges): Promise<string> {
+  const id = uid();
+  await db.reviews.put({
+    id, period: p.key, label: p.label, from: p.from, to: p.to, createdAt: Date.now(), model: r.model,
+    headline: r.headline.trim(), text: r.text, stats: await reviewStats(p), changes: await checkReviewChanges(raw), seen: false,
+  });
+  return id;
+}
+
+/** Newest first. */
+export async function listReviews(): Promise<Review[]> {
+  return (await db.reviews.toArray()).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function markReviewSeen(id: string): Promise<void> {
+  await db.reviews.update(id, { seen: true });
+}
+
+/** True when last month had Sessions that count and has no Review yet: time to write one. */
+export async function monthNeedsReview(p: Period): Promise<boolean> {
+  if (await db.reviews.where('period').equals(p.key).count()) return false;
+  return (await db.sessions.where('startedAt').between(p.from, p.to).filter(counts).count()) > 0;
+}
+
+/**
+ * The Lifter's answer to one suggested change. Accepting carries it out unless things have moved on since the Review:
+ * a Target already changed, an Exercise already in the workout, or the Exercise to swap out already gone ("stale").
+ */
+export async function answerReviewChange(reviewId: string, index: number, accept: boolean): Promise<CoachSuggestion['status']> {
+  return db.transaction('rw', [db.reviews, db.exercises, db.templates, db.settings, db.customExercises], async () => {
+    const r = await db.reviews.get(reviewId);
+    const c = r?.changes[index];
+    if (!r || !c) throw new Error('That suggestion no longer exists.');
+    if (c.status !== 'pending') return c.status;
+    let status: CoachSuggestion['status'] = 'kept';
+    if (accept) {
+      if (c.type === 'target') status = await applyTarget(c);
+      else {
+        const t = await db.templates.get(c.templateId);
+        if (c.type === 'add') {
+          if (!t || t.slots.some((s) => s.exerciseId === c.exerciseId)) status = 'stale';
+          else { await saveTemplate({ ...t, slots: [...t.slots, { exerciseId: c.exerciseId, sets: c.sets }] }); status = 'accepted'; }
+        } else if (!t || !t.slots.some((s) => s.exerciseId === c.from) || t.slots.some((s) => s.exerciseId === c.to)) status = 'stale';
+        else { await saveTemplate({ ...t, slots: t.slots.map((s) => (s.exerciseId === c.from ? { ...s, exerciseId: c.to } : s)) }); status = 'accepted'; }
+      }
+    }
+    await db.reviews.update(reviewId, { changes: r.changes.map((x, j) => (j === index ? { ...x, status } : x)) as ReviewChange[] });
+    return status;
+  });
 }
