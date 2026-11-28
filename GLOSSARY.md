@@ -87,8 +87,16 @@ An in-Session reduction of one Increment for the remaining Working Sets after a 
 _Avoid_: Back-off set, strip set
 
 **Estimated 1RM**:
-The heaviest single rep an Exercise is predicted to allow, derived from a Working Set's weight and reps; used to chart progress.
+The heaviest single rep an Exercise is predicted to allow, derived from a Working Set's weight and reps (Epley); used to chart progress. The current figure is the best from the last three Sessions, so one off day doesn't read as lost strength. Bodyweight Exercises are measured by most reps in a Set instead.
 _Avoid_: Max, PR, e1RM
+
+**Personal Record**:
+An Exercise's all-time best: Estimated 1RM, heaviest Set, most reps in a Set, or most volume in a Session. A Session sets one only by beating every earlier Session of that Exercise, so a Baseline never does, and more reps at the same weight counts as a reps record, not a heavier Set.
+_Avoid_: PB, best, max
+
+**Rep Max**:
+The weight a Lifter is predicted to manage for a given number of reps (1, 3, 5, 8, 10 or 12), worked back from the current Estimated 1RM and rounded down to the Increment.
+_Avoid_: Percentage chart, RM table
 
 **Recovery Check**:
 A warning shown when starting a Session whose Exercises' main muscles were trained the same day or the day before, naming a better day and, if one exists, another Template in the Cycle that's fine to do today; the Lifter can start anyway.

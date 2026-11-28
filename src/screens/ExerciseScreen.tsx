@@ -4,7 +4,7 @@ import type { Go, Route } from '../App';
 import { CustomExerciseForm, equipmentLabel } from '../components/CustomExerciseForm';
 import { Demo, HowToSheet } from '../components/Demo';
 import { ExercisePicker } from '../components/ExercisePicker';
-import { ProgressChart } from '../components/ProgressChart';
+import { StrengthPanel } from '../components/StrengthPanel';
 import { db } from '../data/db';
 import { ensureExercises, exerciseHistory, getSettings, setTarget, updateCustomExercise, updateExerciseSettings } from '../data/repo';
 import { fmtNum, fmtWeight } from '../domain/units';
@@ -52,6 +52,8 @@ export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: 
         )}
       </div>
 
+      <StrengthPanel history={history} lib={lib} ex={ex} unit={unit} />
+
       <section className="card stack">
         <h2 className="subtitle">Next session</h2>
         {lib.repsOnly ? (
@@ -97,8 +99,8 @@ export function ExerciseScreen({ id, back, go }: { id: string; back: Route; go: 
       </section>
 
       <section className="stack">
-        <h2 className="subtitle">Top set weight</h2>
-        {history.length >= 2 ? <ProgressChart points={history} unit={unit} /> : <p className="small muted">The chart appears after two sessions.</p>}
+        <h2 className="subtitle">Sessions</h2>
+        {history.length === 0 && <p className="small muted">Your strength, records and a chart appear here once you've done this exercise.</p>}
         {history.length > 0 && (
           <table className="history">
             <thead><tr><th>Date</th><th>Sets</th><th>Top</th></tr></thead>

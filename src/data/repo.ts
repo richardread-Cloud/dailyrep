@@ -454,9 +454,8 @@ export interface HistoryPoint {
   e1rm: number;
 }
 
-export async function exerciseHistory(exerciseId: string): Promise<HistoryPoint[]> {
-  const sets = await db.sets.where('exerciseId').equals(exerciseId).toArray();
-  const finished = new Set((await db.sessions.filter((s) => s.finishedAt !== null).toArray()).map((s) => s.id));
+/** One Exercise's Sets grouped into finished Sessions, oldest first. */
+function toHistory(sets: LoggedSet[], finished: Set<string>): HistoryPoint[] {
   const bySession = new Map<string, LoggedSet[]>();
   for (const x of sets) if (finished.has(x.sessionId)) bySession.set(x.sessionId, [...(bySession.get(x.sessionId) ?? []), x]);
   return [...bySession.entries()]
@@ -471,6 +470,22 @@ export async function exerciseHistory(exerciseId: string): Promise<HistoryPoint[
       };
     })
     .sort((a, b) => a.date - b.date);
+}
+
+const finishedIds = async () => new Set((await db.sessions.filter((s) => s.finishedAt !== null).toArray()).map((s) => s.id));
+
+export async function exerciseHistory(exerciseId: string): Promise<HistoryPoint[]> {
+  return toHistory(await db.sets.where('exerciseId').equals(exerciseId).toArray(), await finishedIds());
+}
+
+/** Every Exercise's history at once, for the Progress list. Exercises never performed are left out. */
+export async function allExerciseHistories(): Promise<Map<string, HistoryPoint[]>> {
+  const finished = await finishedIds();
+  const byEx = new Map<string, LoggedSet[]>();
+  for (const x of await db.sets.toArray()) byEx.set(x.exerciseId, [...(byEx.get(x.exerciseId) ?? []), x]);
+  const out = new Map<string, HistoryPoint[]>();
+  for (const [id, sets] of byEx) { const h = toHistory(sets, finished); if (h.length) out.set(id, h); }
+  return out;
 }
 
 // ---------- training report (plain text to paste into an AI assistant for analysis) ----------
